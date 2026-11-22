@@ -20,6 +20,7 @@
  */
 
 import * as path from "node:path";
+import { stat } from "node:fs/promises";
 import { fork, type ChildProcess } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { loadConfig } from "./core/config.js";
@@ -37,7 +38,7 @@ import { createIntegServer } from "./tools/integ-server.js";
 import { createMessageQueue } from "./gateway/queue.js";
 import { createRouter } from "./gateway/router.js";
 import { createTelegramAdapter } from "./adapters/telegram.js";
-import { createSlackAdapter } from "./adapters/slack.js";
+import { createSlackAdapter, type SlackCommandHandler } from "./adapters/slack.js";
 import { createGithubWebhookAdapter } from "./adapters/github-webhook.js";
 import { createHeartbeatScheduler } from "./heartbeat/scheduler.js";
 import { drainSystemEvents } from "./heartbeat/system-events.js";
@@ -60,6 +61,19 @@ import { createIntegMcpProxy } from "./integ-api/mcp-proxy.js";
 import { createTmuxAgentsServer } from "./tools/tmux-agents-server.js";
 import { startTmuxAgentService } from "./tmux-agents/startup.js";
 import type { TmuxAgentService } from "./tmux-agents/types.js";
+import { generateRemoteToken, writeRemoteToken, type RemoteTokenHandle } from "./remote/token.js";
+import type { RemoteRouteHolder } from "./remote/routes.js";
+import { createRemoteBridge } from "./remote/bridge.js";
+import { createTelegramChannel } from "./remote/channels/telegram-channel.js";
+import { createSlackChannel } from "./remote/channels/slack-channel.js";
+import { createTelegramRouter } from "./remote/telegram-router.js";
+import { createSlackRouter } from "./remote/slack-router.js";
+import { createSessionSpawner } from "./remote/spawner.js";
+import { createTerminalOpener } from "./remote/terminal-opener.js";
+import { withSpawnControl } from "./remote/spawn-control.js";
+import { buildDefaultChatIds, resolveControlChat } from "./remote/default-chat.js";
+import { isPidAlive } from "./claude/process-tree.js";
+import type { RemoteBridge, RemoteChannel } from "./remote/protocol.js";
 
 const log = createLogger("daemon");
 
@@ -96,12 +110,17 @@ type DaemonCoreRuntime = {
   fallbackTriggered: boolean;
   episodicSurfaceExposed: boolean;
   httpMcpServer?: HttpMcpServerHandle;
+  /** Present only when remote mode is active. `token` is set after the HTTP server bound and the file was written. */
+  remote?: { holder: RemoteRouteHolder; token?: RemoteTokenHandle };
+  redact: (text: string) => string;
 };
 
 async function createDaemonCoreFromConfig(args: {
   config: Config;
   configDir: string;
   deps?: DaemonCoreDeps;
+  /** Probes set this: no token file and no remote routes. */
+  skipRemote?: boolean;
 }): Promise<DaemonCoreRuntime> {
   const initializeStartupMemoryServicesImpl =
     args.deps?.initializeStartupMemoryServices ?? initializeStartupMemoryServices;
@@ -226,7 +245,31 @@ async function createDaemonCoreFromConfig(args: {
   // spawning their own `pa mcp-server` stdio process (which leaks orphans that
   // accumulate the 314 MB embedding model in memory).
   let httpMcpServer: HttpMcpServerHandle | undefined;
-  if (args.config.agent.backend === "codex" || args.config.mcp?.httpServer?.enabled === true) {
+
+  // Remote session mode: the routes live on the same HTTP server, protected by a random token in a 0600 file.
+  // The holder is created now; the bridge is set later, when the adapters exist (routes answer 503 until then).
+  // The token file is written only after the HTTP server has bound its port (see below). Probes (skipRemote) never use remote mode.
+  let remote: DaemonCoreRuntime["remote"];
+  if (args.config.claudeCode?.remote?.enabled === true && !args.skipRemote) {
+    const { telegram, slack } = args.config.adapters;
+    if (!telegram.enabled && !slack.enabled) {
+      // No token file and no routes: the hooks exit at once.
+      log.warn("claudeCode.remote.enabled is true but neither adapters.telegram nor adapters.slack is enabled: remote sessions are disabled");
+    } else {
+      remote = {
+        holder: {
+          token: generateRemoteToken(),
+          defaultChatIds: buildDefaultChatIds({
+            ...(telegram.enabled ? { telegram: telegram.allowedUserIds[0] } : {}),
+            ...(slack.enabled ? { slack: slack.allowedUserIds[0] } : {}),
+          }),
+          ...(args.config.claudeCode.remote.defaultChannel ? { defaultChannel: args.config.claudeCode.remote.defaultChannel } : {}),
+        },
+      };
+    }
+  }
+
+  if (args.config.agent.backend === "codex" || args.config.mcp?.httpServer?.enabled === true || remote) {
     const integProxy = createIntegMcpProxy(args.config.integApi);
     const mcpDeps: StdioMcpServerDeps = {
       search: searchMemory,
@@ -245,11 +288,39 @@ async function createDaemonCoreFromConfig(args: {
       ...(listEpisodes ? {
         episodeDeps: { listEpisodes, insertEpisode, searchEpisodesVector, redact },
       } : {}),
+      // Inside the daemon the tools call the bridge directly (no HTTP round trip, no token needed).
+      ...(remote
+        ? {
+            handleRemoteControl: async (request) => {
+              const bridge = remote!.holder.bridge;
+              if (!bridge) throw new Error("Remote bridge is not ready (no remote channel adapter started yet)");
+              const resolved = resolveControlChat(request, remote!.holder);
+              if ("error" in resolved) throw new Error(resolved.error);
+              return bridge.control(resolved.request);
+            },
+          }
+        : {}),
     };
     try {
-      httpMcpServer = await startHttpMcpServer(mcpDeps, args.config.codex.httpMcpPort);
-      log.info({ port: args.config.codex.httpMcpPort }, "Shared HTTP MCP server started");
+      httpMcpServer = remote
+        ? await startHttpMcpServer(mcpDeps, args.config.codex.httpMcpPort, remote.holder)
+        : await startHttpMcpServer(mcpDeps, args.config.codex.httpMcpPort);
+      log.info({ port: args.config.codex.httpMcpPort, remote: Boolean(remote) }, "Shared HTTP MCP server started");
+      if (remote) {
+        // This process owns the port now, so it may publish the token file.
+        try {
+          remote.token = await writeRemoteToken(args.configDir, remote.holder.token);
+        } catch (err) {
+          log.error({ err }, "remote session mode disabled: token file could not be written");
+          remote = undefined;
+        }
+      }
     } catch (err) {
+      if (remote) {
+        // The token file was not touched: another daemon may own it.
+        log.error({ err }, "remote session mode unavailable: HTTP server did not start");
+        remote = undefined;
+      }
       log.warn(
         { err, port: args.config.codex.httpMcpPort },
         "shared HTTP MCP server unavailable; falling back to stdio MCP per Codex turn",
@@ -269,6 +340,7 @@ async function createDaemonCoreFromConfig(args: {
     if (httpMcpServer) {
       await httpMcpServer.close().catch(() => undefined);
     }
+    await remote?.token?.remove();
     throw err;
   }
   log.info({ backend: backend.name }, "Agent backend initialized");
@@ -300,6 +372,8 @@ async function createDaemonCoreFromConfig(args: {
     fallbackTriggered,
     episodicSurfaceExposed,
     httpMcpServer,
+    remote,
+    redact,
   };
 }
 
@@ -326,6 +400,7 @@ export async function runDegradedDaemonStartupProbe(args: {
   const runtime = await createDaemonCoreFromConfig({
     config: args.config,
     configDir: args.configDir ?? "/probe",
+    skipRemote: true,
     deps: {
       ...args.deps,
       buildAgentOptions: ((config, workspace, memoryContent, mcpServers) => {
@@ -371,6 +446,19 @@ export async function runDegradedDaemonStartupProbe(args: {
 // Exported startDaemon (testable without auto-running)
 // ---------------------------------------------------------------------------
 
+/** Warn when `settings.json` (holds the Slack tokens) is readable by group or world. Checks the file mode only. */
+async function warnIfSettingsReadable(configDir: string): Promise<void> {
+  const file = path.join(configDir, "settings.json");
+  try {
+    const { mode } = await stat(file);
+    if ((mode & 0o077) !== 0) {
+      log.warn({ file, mode: (mode & 0o777).toString(8) }, "settings.json holds Slack tokens and is group/world readable: run chmod 600");
+    }
+  } catch {
+    // Missing file (defaults in use) or no access: nothing to warn about.
+  }
+}
+
 /**
  * Start the daemon. Initializes all subsystems, starts adapters, and begins
  * processing the message queue.
@@ -380,6 +468,7 @@ export async function runDegradedDaemonStartupProbe(args: {
 export async function startDaemon(configDir: string): Promise<void> {
   // 1. Load config & ensure workspace
   const config = loadConfig(configDir);
+  if (config.adapters.slack.enabled) await warnIfSettingsReadable(configDir);
   await ensureWorkspace(config);
   await migrateLegacySessionsToUnified(config);
 
@@ -467,60 +556,113 @@ export async function startDaemon(configDir: string): Promise<void> {
     stopMemorySync,
     backend,
     httpMcpServer,
+    remote,
+    redact,
   } = await createDaemonCoreFromConfig({ config, configDir });
+  let remoteBridge: RemoteBridge | undefined;
 
   // 7. Start adapters (only if enabled)
   const activeAdapters: Adapter[] = [];
 
+  // Normal path: queue the message and tell the user when the queue is full. `adapterOf` is late bound (the adapter is
+  // created with this callback).
+  const enqueueVia = (adapterOf: () => Adapter | undefined) => (msg: AdapterMessage): void => {
+    const result = queue.enqueue(msg);
+    if (!result.accepted) {
+      log.warn({ source: msg.source, reason: result.reason }, "message rejected by queue");
+      adapterOf()
+        ?.sendResponse({
+          source: msg.source,
+          sourceId: msg.sourceId,
+          text: "I'm currently busy processing other messages. Please try again in a moment.",
+          metadata: {
+            ...(msg.metadata && typeof msg.metadata === "object" ? (msg.metadata as Record<string, unknown>) : {}),
+            responseKind: "system",
+          },
+        })
+        .catch((err) => log.error({ err }, "failed to send queue-full notice"));
+    }
+  };
+
+  // With remote mode the routers decide: attached chat -> live session, otherwise the normal path. The callbacks are late
+  // bound and set before any adapter starts, so no message is handled before the router and the bridge exist.
+  let telegram: Adapter | undefined;
+  let slack: ReturnType<typeof createSlackAdapter> | undefined;
+  const enqueueTelegram = enqueueVia(() => telegram);
+  const enqueueSlack = enqueueVia(() => slack);
+  let onTelegramMessage = enqueueTelegram;
+  let onSlackMessage = enqueueSlack;
+  let onSlackCommand: SlackCommandHandler = () => "Remote session mode is not ready yet.";
+
   if (config.adapters.telegram.enabled) {
-    const telegram = createTelegramAdapter(
-      config.adapters.telegram,
-      (msg) => {
-        const result = queue.enqueue(msg);
-        if (!result.accepted) {
-          log.warn({ source: msg.source, reason: result.reason }, "message rejected by queue");
-          telegram.sendResponse({
-            source: msg.source,
-            sourceId: msg.sourceId,
-            text: "I'm currently busy processing other messages. Please try again in a moment.",
-            metadata: {
-              ...(msg.metadata && typeof msg.metadata === "object"
-                ? (msg.metadata as Record<string, unknown>)
-                : {}),
-              responseKind: "system",
-            },
-          }).catch((err) => log.error({ err }, "failed to send queue-full notice"));
-        }
-      },
-      { workspaceDir: config.security.workspace },
-    );
+    telegram = createTelegramAdapter(config.adapters.telegram, (msg) => onTelegramMessage(msg), {
+      workspaceDir: config.security.workspace,
+    });
+  }
+  if (config.adapters.slack.enabled) {
+    slack = createSlackAdapter(config.adapters.slack, (msg) => onSlackMessage(msg), {
+      // `/cc` exists only in remote mode; without it the adapter acknowledges the command with an empty answer.
+      ...(remote ? { onCommand: (command) => onSlackCommand(command) } : {}),
+    });
+  }
+
+  if (remote) {
+    // One bridge for all enabled channels. The registry reads the channels lazily.
+    const telegramChannel = telegram ? createTelegramChannel(telegram) : undefined;
+    const slackChannel = slack ? createSlackChannel(slack.remote, config.claudeCode.remote.slack) : undefined;
+    const channels: Record<string, RemoteChannel | undefined> = { telegram: telegramChannel, slack: slackChannel };
+    remoteBridge = createRemoteBridge({
+      config: { remote: config.claudeCode.remote, processingUpdateIntervalMs: config.gateway.processingUpdateIntervalMs },
+      channels: { get: (id) => channels[id] },
+      isPidAlive,
+      redact,
+    });
+    const newSession = config.claudeCode.remote.newSession;
+    if (newSession?.enabled === true) {
+      // `/cc new` and `/cc exit`: sessions in tmux on an own socket, shown in a terminal window (when a display exists).
+      remoteBridge = withSpawnControl({
+        config: newSession,
+        bridge: remoteBridge,
+        spawner: createSessionSpawner({
+          config: newSession,
+          cwd: newSession.cwd || config.security.workspace,
+          socketPath: path.join(config.security.dataDir, "remote-tmux", "tmux.sock"),
+          configDir,
+        }),
+        terminal: createTerminalOpener({ config: newSession.terminal }),
+      });
+      log.info({ cwd: newSession.cwd || config.security.workspace }, "Remote new-session control enabled");
+    }
+    if (telegram) {
+      const tg = telegram;
+      onTelegramMessage = createTelegramRouter({
+        bridge: remoteBridge,
+        newSessionEnabled: newSession?.enabled === true,
+        enqueue: enqueueTelegram,
+        send: (chatId, text) => tg.sendResponse({ source: "telegram", sourceId: chatId, text, metadata: { responseKind: "system" } }),
+      });
+    }
+    if (slackChannel) {
+      const slackRouter = createSlackRouter({
+        bridge: remoteBridge,
+        enqueue: enqueueSlack,
+        send: (userId, text) => slackChannel.sendText(userId, text),
+      });
+      onSlackMessage = slackRouter.onMessage;
+      onSlackCommand = slackRouter.onCommand;
+    }
+    remote.holder.bridge = remoteBridge;
+    log.info("Remote session bridge ready");
+  }
+
+  if (telegram) {
     router.register(telegram);
     await telegram.start();
     activeAdapters.push(telegram);
     log.info("Telegram adapter started");
   }
 
-  if (config.adapters.slack.enabled) {
-    const slack = createSlackAdapter(
-      config.adapters.slack,
-      (msg) => {
-        const result = queue.enqueue(msg);
-        if (!result.accepted) {
-          log.warn({ source: msg.source, reason: result.reason }, "message rejected by queue");
-          slack.sendResponse({
-            source: msg.source,
-            sourceId: msg.sourceId,
-            text: "I'm currently busy processing other messages. Please try again in a moment.",
-            metadata: {
-              ...(msg.metadata && typeof msg.metadata === "object"
-                ? (msg.metadata as Record<string, unknown>)
-                : {}),
-              responseKind: "system",
-            },
-          }).catch((err) => log.error({ err }, "failed to send queue-full notice"));
-        }
-      },
-    );
+  if (slack) {
     router.register(slack);
     await slack.start();
     activeAdapters.push(slack);
@@ -649,6 +791,11 @@ export async function startDaemon(configDir: string): Promise<void> {
 
     // Stop the queue processing loop (waits for current turn to finish)
     queue.stop();
+
+    // Stop the remote bridge (ends pending long polls) and remove the token file, so hooks stop at once.
+    remoteBridge?.stop();
+    // Remove the token file only if this process wrote it.
+    await remote?.token?.remove();
 
     // Stop all active adapters
     for (const adapter of activeAdapters) {

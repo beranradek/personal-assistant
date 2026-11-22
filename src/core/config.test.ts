@@ -321,6 +321,74 @@ describe("config", () => {
     });
   });
 
+  describe("claudeCode.remote", () => {
+    function load(settings: Record<string, unknown>) {
+      fs.writeFileSync(path.join(tmpDir, "settings.json"), JSON.stringify(settings));
+      return loadConfig(tmpDir);
+    }
+
+    it("is disabled with defaults when the section is absent", () => {
+      expect(load({}).claudeCode.remote).toEqual({
+        enabled: false,
+        idleDetachMinutes: 480,
+        deliveryTimeoutMs: 20000,
+        progress: true,
+        maxMessageChars: 4000,
+        maxMessagesPerMinute: 20,
+        reasoning: false,
+        slack: { progress: false, reactions: true, format: "mrkdwn" },
+        newSession: {
+          enabled: false,
+          command: ["claude", "--dangerously-skip-permissions"],
+          cwd: "",
+          tmuxBinary: "tmux",
+          maxSessions: 3,
+          minStartIntervalMs: 10000,
+          registerTimeoutMs: 45000,
+          stopGraceMs: 8000,
+          terminal: { mode: "auto" },
+        },
+      });
+      expect(load({}).claudeCode.remote.defaultChannel).toBeUndefined();
+    });
+
+    it("accepts newSession overrides and rejects an empty command", () => {
+      const r = load({ claudeCode: { remote: { newSession: { enabled: true, maxSessions: 2, terminal: { mode: "none" } } } } });
+      expect(r.claudeCode.remote.newSession).toMatchObject({ enabled: true, maxSessions: 2, terminal: { mode: "none" } });
+      expect(() => load({ claudeCode: { remote: { newSession: { command: [] } } } })).toThrow();
+    });
+
+    it("parses an old remote section without the new keys", () => {
+      const r = load({ claudeCode: { remote: { enabled: true, progress: false } } }).claudeCode.remote;
+      expect(r.defaultChannel).toBeUndefined();
+      expect(r.slack).toEqual({ progress: false, reactions: true, format: "mrkdwn" });
+    });
+
+    it("accepts defaultChannel and slack overrides", () => {
+      const r = load({
+        claudeCode: { remote: { defaultChannel: "slack", slack: { progress: true, format: "plain" } } },
+      }).claudeCode.remote;
+      expect(r.defaultChannel).toBe("slack");
+      expect(r.slack).toEqual({ progress: true, reactions: true, format: "plain" });
+    });
+
+    it("rejects invalid slack format and defaultChannel", () => {
+      expect(() => load({ claudeCode: { remote: { slack: { format: "html" } } } })).toThrow();
+      expect(() => load({ claudeCode: { remote: { defaultChannel: "discord" } } })).toThrow();
+    });
+
+    it("merges user overrides over defaults", () => {
+      const r = load({ claudeCode: { remote: { enabled: true, idleDetachMinutes: 5 } } }).claudeCode.remote;
+      expect(r.enabled).toBe(true);
+      expect(r.idleDetachMinutes).toBe(5);
+      expect(r.maxMessagesPerMinute).toBe(20);
+    });
+
+    it("rejects invalid values", () => {
+      expect(() => load({ claudeCode: { remote: { maxMessageChars: 0 } } })).toThrow();
+    });
+  });
+
   describe("tmuxAgents", () => {
     function load(tmuxAgents?: Record<string, unknown>, security?: Record<string, unknown>) {
       const settings: Record<string, unknown> = {};
