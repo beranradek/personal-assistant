@@ -167,6 +167,19 @@ export const DEFAULTS: Config = {
     httpServer: { enabled: false },
   },
   mcpServers: {},
+  avatar: {
+    language: "auto" as const,
+    voice: 0,
+    speed: 1.05,
+    character: "brown-red-dress",
+    historyExchanges: 10,
+    modelsDir: null,
+    endOfSpeechSilenceMs: 700,
+    bargeInMs: 250,
+    unloadAfterIdleMinutes: 10,
+    threads: 4,
+    model: null,
+  },
   claudeCode: {
     remote: {
       enabled: false,

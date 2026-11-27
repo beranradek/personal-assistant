@@ -418,6 +418,32 @@ export const ClaudeCodeConfigSchema = z.object({
 
 export type ClaudeCodeRemoteConfig = z.infer<typeof ClaudeCodeRemoteConfigSchema>;
 
+export const AvatarConfigSchema = z.object({
+  /** Language of speech output. "auto" selects Czech or English for each sentence. */
+  language: z.enum(["auto", "cs", "en"]).default("auto"),
+  /** Supertonic voice id. */
+  voice: z.number().int().min(0).max(9).default(0),
+  speed: z.number().min(0.5).max(2).default(1.05),
+  /** Built-in character variant id. */
+  character: z.string().min(1).default("brown-red-dress"),
+  /** Exchanges of the last conversation given to the agent as context. 0 = always a fresh start. */
+  historyExchanges: z.number().int().min(0).default(10),
+  /** Speech models directory. null = <dataDir>/models. */
+  modelsDir: z.string().nullable().default(null),
+  /** Silence that ends the user turn. */
+  endOfSpeechSilenceMs: z.number().int().min(200).max(5000).default(700),
+  /** Continuous user speech that stops the spoken answer. */
+  bargeInMs: z.number().int().min(50).max(5000).default(250),
+  /** Release the speech models after this time in the collapsed state. */
+  unloadAfterIdleMinutes: z.number().int().min(1).default(10),
+  /** CPU threads for the speech models. */
+  threads: z.number().int().min(1).max(32).default(4),
+  /** Agent model for avatar mode. null = agent.model. */
+  model: z.string().nullable().default(null),
+});
+
+export type AvatarConfig = z.infer<typeof AvatarConfigSchema>;
+
 export const ConfigSchema = z.object({
   security: SecurityConfigSchema,
   adapters: AdaptersConfigSchema,
@@ -435,6 +461,7 @@ export const ConfigSchema = z.object({
   drafts: DraftsConfigSchema.default(() => DraftsConfigSchema.parse({})),
   tmuxAgents: TmuxAgentsConfigSchema.default(() => TmuxAgentsConfigSchema.parse({})),
   claudeCode: ClaudeCodeConfigSchema.default(() => ClaudeCodeConfigSchema.parse({})),
+  avatar: AvatarConfigSchema.default(() => AvatarConfigSchema.parse({})),
 });
 
 export type Config = z.infer<typeof ConfigSchema>;

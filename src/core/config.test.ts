@@ -455,3 +455,49 @@ describe("config", () => {
     });
   });
 });
+
+describe("avatar config", () => {
+  let dir: string;
+  const write = (settings: unknown) => fs.writeFileSync(path.join(dir, "settings.json"), JSON.stringify(settings));
+
+  beforeEach(() => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), "config-avatar-"));
+  });
+  afterEach(() => {
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  it("gives the defaults when the avatar section is absent", () => {
+    write({});
+    expect(loadConfig(dir).avatar).toEqual({
+      language: "auto",
+      voice: 0,
+      speed: 1.05,
+      character: "brown-red-dress",
+      historyExchanges: 10,
+      modelsDir: null,
+      endOfSpeechSilenceMs: 700,
+      bargeInMs: 250,
+      unloadAfterIdleMinutes: 10,
+      threads: 4,
+      model: null,
+    });
+  });
+
+  it("accepts historyExchanges 0 and keeps the other defaults", () => {
+    write({ avatar: { historyExchanges: 0 } });
+    const avatar = loadConfig(dir).avatar;
+    expect(avatar.historyExchanges).toBe(0);
+    expect(avatar.voice).toBe(0);
+  });
+
+  it("rejects a voice id out of range", () => {
+    write({ avatar: { voice: 10 } });
+    expect(() => loadConfig(dir)).toThrow();
+  });
+
+  it("rejects a language that is not supported", () => {
+    write({ avatar: { language: "de" } });
+    expect(() => loadConfig(dir)).toThrow();
+  });
+});
