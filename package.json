@@ -10,7 +10,7 @@
   "scripts": {
     "terminal": "tsx src/terminal.ts",
     "daemon": "tsx src/daemon.ts",
-    "build": "tsc && rm -rf dist/templates && cp -r src/templates dist/templates",
+    "build": "tsc && rm -rf dist/templates && cp -r src/templates dist/templates && node scripts/copy-avatar-shell.mjs",
     "test": "vitest",
     "test:coverage": "vitest --coverage",
     "episode-eval": "node dist/cli.js episode-eval",

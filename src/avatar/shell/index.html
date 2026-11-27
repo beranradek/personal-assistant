@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy"
+  content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self' blob:; worker-src 'self'">
+<title>Personal Assistant Avatar</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body data-layout="collapsed">
+<div id="root">
+  <div id="side">
+    <div id="bubble" role="status" aria-live="polite"></div>
+    <div id="chat" aria-label="Conversation"></div>
+  </div>
+  <div id="col">
+    <div id="face" role="button" tabindex="0" aria-label="Avatar - click to open or close, drag to move" data-state="idle"></div>
+    <div id="buttons">
+      <button id="mute" type="button" title="Mute microphone" aria-label="Mute microphone" aria-pressed="false">
+        <svg class="icon-on" viewBox="0 0 24 24"><path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3z"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
+        <svg class="icon-off" viewBox="0 0 24 24"><path d="M9 9v3a3 3 0 0 0 4.6 2.5M15 11V6a3 3 0 0 0-5.7-1.3"/><path d="M5 11a7 7 0 0 0 11.2 5.6M19 11a7 7 0 0 1-.6 2.8M12 18v3M4 4l16 16"/></svg>
+      </button>
+      <button id="show" type="button" title="Show conversation" aria-label="Show conversation" aria-pressed="false">
+        <svg viewBox="0 0 24 24"><path d="M4 5h16v11H10l-5 4v-4H4z"/><path d="M8 9h8M8 12h5"/></svg>
+      </button>
+      <button id="finish" type="button" title="Finish conversation" aria-label="Finish conversation">
+        <svg viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="1.5" class="solid"/></svg>
+      </button>
+    </div>
+  </div>
+</div>
+<script type="module" src="app.js"></script>
+</body>
+</html>
