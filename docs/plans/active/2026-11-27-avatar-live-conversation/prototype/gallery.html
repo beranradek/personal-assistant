@@ -1,0 +1,78 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Avatar choices</title>
+<style>
+body{margin:0;padding:28px;background:#f3f4f8;font:15px/1.4 system-ui,sans-serif;color:#223}
+h1{font-size:20px;margin:0 0 18px}
+#g{display:flex;flex-wrap:wrap;gap:22px}
+.c{width:230px}.c svg{width:230px;height:300px;border-radius:26px;box-shadow:0 0 0 3px #fff,0 4px 16px #0003;display:block}
+.c b{display:block;margin-top:10px}.c span{color:#667;font-size:13px}
+</style></head><body><h1>Avatar choices - the mouth moves to show the lip animation</h1><div id="g"></div>
+<script>
+const V = [
+ { n:'1 - Blonde, red dress', d:'Long wavy hair, blue eyes', hair:['#f6d98a','#d9a84a','#fbeebb'], style:'wavy', eye:'#3f7fbf', skin:['#fbdcc6','#f1bfa2'], outfit:'dress', oc:['#d6283b','#a3162a'], bg:['#fde9ea','#f4c9cf'], lip:'#c8364a' },
+ { n:'2 - Brunette, navy blazer', d:'Bob with fringe, brown eyes, glasses', hair:['#6b4027','#40230f','#8d5a3a'], style:'bob', eye:'#6a4326', skin:['#f8d3b8','#eab594'], outfit:'blazer', oc:['#22335c','#141f3d'], bg:['#e4eafc','#bcc8f2'], lip:'#b8475a', glasses:true },
+ { n:'3 - Redhead, green top', d:'Hair up in a bun, green eyes', hair:['#c8562a','#93320f','#e58a55'], style:'bun', eye:'#3f8a5a', skin:['#fde1cf','#f3c4a8'], outfit:'top', oc:['#1f7a5c','#135541'], bg:['#e3f4ec','#b9e0cf'], lip:'#c2504d' },
+ { n:'4 - Dark hair, white blouse', d:'Long straight hair, dark eyes', hair:['#3a2a2a','#171012','#5c4646'], style:'straight', eye:'#4a2f1e', skin:['#f6d0b4','#e6b08e'], outfit:'blazer', oc:['#f7f7fa','#d9dbe6'], bg:['#efe6f7','#d3c2ea'], lip:'#a83a52', blouse:'#f7f7fa', lapel:'#8a8fa6' },
+ { n:'5 - Blonde, blue suit', d:'Short bob, glasses - nearest to your reference', hair:['#f3d58a','#cf9f45','#fbeebb'], style:'bob2', eye:'#4a7a9f', skin:['#fbdcc6','#f1bfa2'], outfit:'blazer', oc:['#2b4fa8','#1a3276'], bg:['#e8ecf5','#c2cbe0'], lip:'#c2485c', glasses:true },
+ { n:'6 - Light brown, yellow sweater', d:'Shoulder-length hair, grey-blue eyes', hair:['#a9784d','#7a5230','#c99c72'], style:'wavy', eye:'#5f7f95', skin:['#f9d7be','#edb99a'], outfit:'top', oc:['#e2a72e','#b98112'], bg:['#fdf3dc','#f3dca6'], lip:'#bf5560' },
+ { n:'7 - Light brown, red dress', d:'Your choice: number 6 with the red dress', hair:['#a9784d','#7a5230','#c99c72'], style:'wavy', eye:'#5f7f95', skin:['#f9d7be','#edb99a'], outfit:'dress', oc:['#d6283b','#a3162a'], bg:['#fbeee6','#f0d3c4'], lip:'#bf4a58' },
+];
+function hairBack(s){ return {
+ wavy:'M56 138C46 52 194 52 184 138C192 176 204 214 196 250C190 276 172 286 160 282L80 282C68 286 50 276 44 250C36 214 48 176 56 138Z',
+ bob:'M58 138C50 54 190 54 182 138C186 172 186 198 174 214C160 220 150 212 148 200L92 200C90 212 80 220 66 214C54 198 54 172 58 138Z',
+ bob2:'M56 136C46 50 194 50 184 136C190 166 192 190 180 206C166 214 152 206 150 194L90 194C88 206 74 214 60 206C48 190 50 166 56 136Z',
+ bun:'M64 134C58 62 182 62 176 134C176 150 172 160 168 166L72 166C68 160 64 150 64 134Z',
+ straight:'M58 138C50 54 190 54 182 138C186 190 190 250 186 296L54 296C50 250 54 190 58 138Z' }[s]; }
+function hairFront(s){ return {
+ wavy:'M68 134C62 84 108 62 138 68C170 72 180 108 172 138C168 116 156 100 138 92C118 104 86 108 68 134Z',
+ bob:'M67 132C62 80 100 66 120 66C140 66 178 80 173 132C170 120 164 112 156 108C130 116 96 114 80 108C74 114 69 122 67 132Z',
+ bob2:'M66 134C58 82 104 60 136 66C172 70 182 106 174 136C170 114 158 98 140 90C120 104 88 110 66 134Z',
+ bun:'M67 132C64 86 104 68 130 70C150 72 170 86 173 132C166 108 150 92 128 88C104 92 80 104 67 132Z',
+ straight:'M120 70C92 70 68 92 67 140C76 116 98 96 120 78C142 96 164 116 173 140C172 92 148 70 120 70Z' }[s]; }
+function svg(v,i){ const id='v'+i, g=(n)=>`url(#${id}${n})`;
+ const outfit = v.outfit==='dress' ? `<path d="M94 236L120 290L146 236Z" fill="${v.skin[1]}"/>? `<path d="M28 320C30 262 66 244 96 238L120 286L144 238C174 244 210 262 212 320Z" fill="${g('o')}"/><path d="M96 238L120 286L144 238" fill="none" stroke="${v.oc[1]}" stroke-width="2"/>`
+  : v.outfit==='top' ? `<path d="M28 320C30 262 66 242 98 236C108 248 132 248 142 236C174 242 210 262 212 320Z" fill="${g('o')}"/><path d="M98 236C108 250 132 250 142 236" fill="none" stroke="${v.oc[1]}" stroke-width="5" stroke-linecap="round"/>`
+  : `<path d="M28 320C30 262 66 244 98 238L120 300L142 238C174 244 210 262 212 320Z" fill="${g('o')}"/><path d="M100 236L120 290L140 236L132 232L120 262L108 232Z" fill="${v.blouse||'#fff'}"/><path d="M98 238L88 262L104 268L120 300Z M142 238L152 262L136 268L120 300Z" fill="${v.lapel||v.oc[1]}"/>`;
+ const eye=(x)=>`<g class="eye" style="transform-origin:${x}px 139px"><path d="M${x-12} 140Q${x} 128 ${x+12} 140Q${x} 149 ${x-12} 140Z" fill="#fff"/><circle cx="${x}" cy="139.5" r="6" fill="${v.eye}"/><circle cx="${x}" cy="139.5" r="2.8" fill="#1a1414"/><circle cx="${x+2}" cy="137.5" r="1.5" fill="#fff"/></g><path d="M${x-13} 140Q${x} 126 ${x+13} 139" fill="none" stroke="#3a2420" stroke-width="2.6" stroke-linecap="round"/>`;
+ return `<div class="c"><svg viewBox="15 22 210 274" preserveAspectRatio="xMidYMid slice"><defs>
+ <linearGradient id="${id}b" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${v.bg[0]}"/><stop offset="1" stop-color="${v.bg[1]}"/></linearGradient>
+ <linearGradient id="${id}h" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${v.hair[0]}"/><stop offset="1" stop-color="${v.hair[1]}"/></linearGradient>
+ <linearGradient id="${id}s" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${v.skin[0]}"/><stop offset="1" stop-color="${v.skin[1]}"/></linearGradient>
+ <linearGradient id="${id}o" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${v.oc[0]}"/><stop offset="1" stop-color="${v.oc[1]}"/></linearGradient></defs>
+ <rect width="240" height="320" fill="${g('b')}"/>
+ <g class="head">
+ ${v.style==='bun'?`<circle cx="120" cy="50" r="27" fill="${g('h')}"/><path d="M102 44Q120 30 138 44" fill="none" stroke="${v.hair[2]}" stroke-width="3" opacity=".6" stroke-linecap="round"/>`:''}
+ <path d="${hairBack(v.style)}" fill="${g('h')}"/>
+ <path d="M103 196L103 240C108 252 132 252 137 240L137 196Z" fill="${v.skin[1]}"/><path d="M103 212Q120 226 137 212L137 200L103 200Z" fill="#000" opacity=".12"/>
+ ${outfit}
+ <ellipse cx="68" cy="146" rx="7" ry="11" fill="${v.skin[1]}"/><ellipse cx="172" cy="146" rx="7" ry="11" fill="${v.skin[1]}"/>
+ <path d="M68 132C68 84 172 84 172 132C172 172 150 210 120 210C90 210 68 172 68 132Z" fill="${g('s')}"/>
+ <ellipse cx="88" cy="166" rx="11" ry="7" fill="#f08a8a" opacity=".28"/><ellipse cx="152" cy="166" rx="11" ry="7" fill="#f08a8a" opacity=".28"/>
+ <g class="brows" fill="none" stroke="${v.hair[1]}" stroke-width="3.6" stroke-linecap="round"><path d="M83 124Q96 116 109 122"/><path d="M131 122Q144 116 157 124"/></g>
+ ${eye(96)}${eye(144)}
+ ${v.glasses?`<g fill="none" stroke="#2a2733" stroke-width="2.8"><rect x="76" y="124" width="40" height="31" rx="13" fill="#fff" fill-opacity=".12"/><rect x="124" y="124" width="40" height="31" rx="13" fill="#fff" fill-opacity=".12"/><path d="M116 137Q120 134 124 137M76 136L68 132M164 136L172 132"/></g>`:''}
+ <path d="M117 150Q112 166 118 170Q121 172 125 170" fill="none" stroke="${v.skin[1]}" stroke-width="2.6" stroke-linecap="round" style="filter:brightness(.86)"/>
+ <path class="inner" fill="#5c1420"/><path class="teeth" fill="#fff"/><path class="tongue" fill="#d9697a"/>
+ <path class="lipU" fill="${v.lip}"/><path class="lipL" fill="${v.lip}" style="filter:brightness(1.1)"/>
+ <path d="${hairFront(v.style)}" fill="${g('h')}"/>
+ <path d="${v.style==='straight'?'M92 96Q104 84 118 80':'M92 92Q116 76 146 82'}" fill="none" stroke="${v.hair[2]}" stroke-width="4" stroke-linecap="round" opacity=".55"/>
+ </g></svg><b>${v.n}</b><span>${v.d}</span></div>`; }
+document.getElementById('g').innerHTML = V.map(svg).join('');
+// mouth: o = open 0..1, w = wide -1 (round) .. 1 (smile)
+function mouth(el, o, w){ const cx=120, y=184, hw=15+w*3-o*2, L=cx-hw, R=cx+hw, up=y-1.2*o, cy=y-w*1.5;
+ const uBot=up+2.5-1.5*o, lTop=y+2+13*o, lBot=y+8.5+15*o;
+ el.querySelector('.lipU').setAttribute('d',`M${L} ${cy}Q${cx-8} ${up-7.5} ${cx-3} ${up-4.5}Q${cx} ${up-3} ${cx+3} ${up-4.5}Q${cx+8} ${up-7.5} ${R} ${cy}Q${cx} ${uBot+2} ${L} ${cy}Z`);
+ el.querySelector('.lipL').setAttribute('d',`M${L} ${cy}Q${cx} ${lTop+2} ${R} ${cy}Q${cx} ${lBot+5} ${L} ${cy}Z`);
+ el.querySelector('.inner').setAttribute('d',`M${L+1} ${cy}Q${cx} ${uBot} ${R-1} ${cy}Q${cx} ${lTop+4} ${L+1} ${cy}Z`);
+ el.querySelector('.teeth').setAttribute('d', o>0.18?`M${L+5} ${cy+0.5}Q${cx} ${uBot+1.5} ${R-5} ${cy+0.5}Q${cx} ${uBot+2+5*o} ${L+5} ${cy+0.5}Z`:'');
+ el.querySelector('.tongue').setAttribute('d', o>0.45?`M${cx-7} ${lTop-1}Q${cx} ${lTop-6*o} ${cx+7} ${lTop-1}Q${cx} ${lTop+3} ${cx-7} ${lTop-1}Z`:''); }
+const fixed = new URLSearchParams(location.search).get('o');
+const cards=[...document.querySelectorAll('.c')]; const blink=cards.map(()=>1500+Math.random()*3000);
+function frame(t){ cards.forEach((c,i)=>{ const p=t/1000+i*0.7;
+  const talk=(Math.sin(p*0.5)>-0.3)?1:0, o=fixed!==null?+fixed:talk*Math.max(0,0.5+0.5*Math.sin(p*11)*Math.sin(p*3.1)), w=fixed!==null?0.3:Math.sin(p*2.3)*0.7+(talk?0:0.6);
+  mouth(c,o,w);
+  c.querySelector('.head').setAttribute('transform',`rotate(${Math.sin(p*0.9)*1.3} 120 280) translate(0 ${Math.sin(p*1.4)})`);
+  let b=1; if(t>blink[i]){const d=t-blink[i]; b=d<70?1-d/70:d<150?(d-70)/80:1; if(d>150)blink[i]=t+2000+Math.random()*3500;}
+  c.querySelectorAll('.eye').forEach(e=>e.style.transform=`scaleY(${Math.max(0.08,b)})`); });
+  requestAnimationFrame(frame); }
+requestAnimationFrame(frame);
+</script></body></html>
