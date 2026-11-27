@@ -72,4 +72,12 @@ describe("createBackendLiveAgent", () => {
     await second;
     expect(order).toEqual(["start one", "end one", "start two"]);
   });
+
+  it("does not close the backend: the session that created the backend closes it", async () => {
+    let closes = 0;
+    const backend = { ...backendWith(async function* () {}), close: async () => void closes++ };
+    const agent = createBackendLiveAgent(backend, "k");
+    await agent.close();
+    expect(closes).toBe(0);
+  });
 });

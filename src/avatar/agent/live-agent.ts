@@ -56,8 +56,9 @@ export function createBackendLiveAgent(backend: AgentBackend, sessionKey: string
       onInterrupt?.();
     },
     async close(): Promise<void> {
+      // The backend itself is closed by the session that created it.
       onInterrupt?.();
-      if (backend.close) await backend.close();
+      await stopping;
     },
   };
 }

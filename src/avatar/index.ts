@@ -14,6 +14,7 @@ import type { StreamEvent } from "../core/agent-runner.js";
 import { createTerminalSessionFromConfig } from "../terminal/session.js";
 import { createBackendLiveAgent, type LiveAgent } from "./agent/live-agent.js";
 import { createClaudeLiveAgent, VOICE_STYLE_PROMPT } from "./agent/claude-live.js";
+import { runWithCleanup } from "./cleanup.js";
 import { createAvatarHistory } from "./history.js";
 import { createAvatarHost, type ShellProcess } from "./host.js";
 import type { WindowPosition } from "./protocol.js";
@@ -166,113 +167,144 @@ export async function runAvatar(configDir: string, argv: string[]): Promise<void
   });
   if (lastPercent && process.stdout.isTTY) process.stdout.write("\n");
 
-  // 2. Assistant session: the same setup as terminal mode, with an own session key.
-  const session = await createTerminalSessionFromConfig({
-    config,
-    configDir,
-    sessionKey: AVATAR_SESSION_KEY,
-    armCronTimer: false,
-  });
-  session.backend.clearSession(AVATAR_SESSION_KEY);
-  let agent: LiveAgent;
-  let voiceStyleInMessage = false;
-  if (args.fakeAgent) {
-    agent = createEchoAgent();
-  } else if (config.agent.backend === "claude") {
-    agent = createClaudeLiveAgent({
-      agentOptions: session.agentOptions,
-      config,
-      sessionKey: AVATAR_SESSION_KEY,
-      appendSystemPrompt: VOICE_STYLE_PROMPT,
-      model: config.avatar.model,
-      redact: session.redact,
-    });
-  } else {
-    // Other backends have no system prompt hook here: the voice style goes with the first message.
-    agent = createBackendLiveAgent(session.backend, AVATAR_SESSION_KEY);
-    voiceStyleInMessage = true;
-  }
-  if (voiceStyleInMessage) {
-    const inner = agent;
-    let first = true;
-    agent = {
-      async *runTurn(message) {
-        const text = first ? `${VOICE_STYLE_PROMPT}\n\n${message}` : message;
-        for await (const event of inner.runTurn(text)) {
-          // Keep the style text until one turn is complete: an interrupted first turn can be lost.
-          if (event.type === "result" && !event.partial) first = false;
-          yield event;
+  // From here each created part registers its clean-up. All of them run when the conversation ends,
+  // and also when a later start step fails or a stop signal comes during the start.
+  let stopRequested = false;
+  let stopNow: () => void = () => {};
+  const stop = () => {
+    stopRequested = true;
+    stopNow();
+  };
+  process.on("SIGINT", stop);
+  process.on("SIGTERM", stop);
+
+  try {
+    await runWithCleanup(
+      async (onCleanup) => {
+        onCleanup("signal handlers", () => {
+          process.off("SIGINT", stop);
+          process.off("SIGTERM", stop);
+        });
+
+        // 2. Assistant session: the same setup as terminal mode, with an own session key.
+        const session = await createTerminalSessionFromConfig({
+          config,
+          configDir,
+          sessionKey: AVATAR_SESSION_KEY,
+          armCronTimer: false,
+        });
+        onCleanup("assistant session", () => session.cleanup());
+        session.backend.clearSession(AVATAR_SESSION_KEY);
+        let agent: LiveAgent;
+        let voiceStyleInMessage = false;
+        if (args.fakeAgent) {
+          agent = createEchoAgent();
+        } else if (config.agent.backend === "claude") {
+          agent = createClaudeLiveAgent({
+            agentOptions: session.agentOptions,
+            config,
+            sessionKey: AVATAR_SESSION_KEY,
+            appendSystemPrompt: VOICE_STYLE_PROMPT,
+            model: config.avatar.model,
+            redact: session.redact,
+          });
+        } else {
+          // Other backends have no system prompt hook here: the voice style goes with the first message.
+          agent = createBackendLiveAgent(session.backend, AVATAR_SESSION_KEY);
+          voiceStyleInMessage = true;
         }
+        if (voiceStyleInMessage) {
+          const inner = agent;
+          let first = true;
+          agent = {
+            async *runTurn(message) {
+              const text = first ? `${VOICE_STYLE_PROMPT}\n\n${message}` : message;
+              for await (const event of inner.runTurn(text)) {
+                // Keep the style text until one turn is complete: an interrupted first turn can be lost.
+                if (event.type === "result" && !event.partial) first = false;
+                yield event;
+              }
+            },
+            prepare: () => inner.prepare?.(),
+            interrupt: () => inner.interrupt(),
+            close: () => inner.close(),
+          };
+        }
+
+        const liveAgent = agent;
+        onCleanup("agent", () => liveAgent.close());
+        // The agent session needs some seconds to start (MCP servers): start it now, not at the first question.
+        agent.prepare?.();
+
+        // 3. Speech engine, history, shell, host.
+        const sherpa = runtime.loadSherpa();
+        const speech = createSherpaEngine(sherpa, modelDirs, {
+          voice: config.avatar.voice,
+          speed: config.avatar.speed,
+          threads: config.avatar.threads,
+          endOfSpeechSilenceMs: config.avatar.endOfSpeechSilenceMs,
+        });
+        onCleanup("speech models", () => speech.unload());
+        const history = createAvatarHistory(path.join(avatarDir, "history.jsonl"));
+        const earlier = await history.loadLast(config.avatar.historyExchanges);
+        const stateFile = path.join(avatarDir, "state.json");
+        const shell = startShell(runtime.resolveElectron());
+        onCleanup("avatar window", () => shell.kill());
+
+        const host = createAvatarHost({
+          config: config.avatar,
+          shell,
+          speech,
+          agent,
+          history,
+          earlier,
+          position: readPosition(stateFile),
+          savePosition: (position) => {
+            try {
+              fs.writeFileSync(stateFile, JSON.stringify({ position }) + "\n");
+            } catch (err) {
+              log.warn({ err }, "could not save the window position");
+            }
+          },
+          log: (event, data) => log.info({ event, ...data }, "avatar"),
+          ignoreMicrophone: args.testWav !== null,
+        });
+
+        onCleanup("conversation", () => host.shutdown());
+        let running = true;
+        void host.done.then(() => (running = false));
+        stopNow = () => void host.shutdown();
+        if (stopRequested) stopNow();
+        console.log("Avatar is running. Click the bubble to talk. Use its stop button or Ctrl+C here to finish.");
+
+        if (args.testWav) {
+          const wave = (sherpa as { readWave(file: string, external: boolean): { samples: Float32Array; sampleRate: number } }).readWave(
+            path.resolve(args.testWav),
+            false,
+          );
+          const audio = resampleTo16k(Float32Array.from(wave.samples), wave.sampleRate);
+          const padded = new Float32Array(audio.length + MIC_SAMPLE_RATE * 2);
+          padded.set(audio, MIC_SAMPLE_RATE / 2);
+          void host.ready.then(async () => {
+            shell.send({ type: "expand" });
+            // Wait for the speech models, then speak the file.
+            while (running && !speech.loaded) await new Promise((resolve) => setTimeout(resolve, 200));
+            await new Promise((resolve) => setTimeout(resolve, 500));
+            if (!running) return;
+            log.info("feeding the test recording");
+            host.feedAudio(padded);
+          });
+        }
+        if (args.exitAfterSeconds !== null) setTimeout(stop, args.exitAfterSeconds * 1000).unref();
+
+        await host.done;
       },
-      prepare: () => inner.prepare?.(),
-      interrupt: () => inner.interrupt(),
-      close: () => inner.close(),
-    };
-  }
-
-  // The agent session needs some seconds to start (MCP servers): start it now, not at the first question.
-  agent.prepare?.();
-
-  // 3. Speech engine, history, shell, host.
-  const sherpa = runtime.loadSherpa();
-  const speech = createSherpaEngine(sherpa, modelDirs, {
-    voice: config.avatar.voice,
-    speed: config.avatar.speed,
-    threads: config.avatar.threads,
-    endOfSpeechSilenceMs: config.avatar.endOfSpeechSilenceMs,
-  });
-  const history = createAvatarHistory(path.join(avatarDir, "history.jsonl"));
-  const earlier = await history.loadLast(config.avatar.historyExchanges);
-  const stateFile = path.join(avatarDir, "state.json");
-  const shell = startShell(runtime.resolveElectron());
-
-  const host = createAvatarHost({
-    config: config.avatar,
-    shell,
-    speech,
-    agent,
-    history,
-    earlier,
-    position: readPosition(stateFile),
-    savePosition: (position) => {
-      try {
-        fs.writeFileSync(stateFile, JSON.stringify({ position }) + "\n");
-      } catch (err) {
-        log.warn({ err }, "could not save the window position");
-      }
-    },
-    log: (event, data) => log.info({ event, ...data }, "avatar"),
-    ignoreMicrophone: args.testWav !== null,
-  });
-
-  const stop = () => void host.shutdown();
-  process.once("SIGINT", stop);
-  process.once("SIGTERM", stop);
-  console.log("Avatar is running. Click the bubble to talk. Use its stop button or Ctrl+C here to finish.");
-
-  if (args.testWav) {
-    const wave = (sherpa as { readWave(file: string, external: boolean): { samples: Float32Array; sampleRate: number } }).readWave(
-      path.resolve(args.testWav),
-      false,
+      { onCleanupError: (name, err) => log.warn({ err, step: name }, "avatar clean-up step failed") },
     );
-    const audio = resampleTo16k(Float32Array.from(wave.samples), wave.sampleRate);
-    const padded = new Float32Array(audio.length + MIC_SAMPLE_RATE * 2);
-    padded.set(audio, MIC_SAMPLE_RATE / 2);
-    void host.ready.then(async () => {
-      shell.send({ type: "expand" });
-      // Wait for the speech models, then speak the file.
-      while (!speech.loaded) await new Promise((resolve) => setTimeout(resolve, 200));
-      await new Promise((resolve) => setTimeout(resolve, 500));
-      log.info("feeding the test recording");
-      host.feedAudio(padded);
-    });
+  } finally {
+    // Written for a normal end and for a failed start: the clean-up steps ran in the two cases.
+    log.info("avatar stopped, clean-up complete");
   }
-  if (args.exitAfterSeconds !== null) setTimeout(stop, args.exitAfterSeconds * 1000).unref();
-
-  await host.done;
-  process.off("SIGINT", stop);
-  process.off("SIGTERM", stop);
-  await session.cleanup();
 }
 
 export { AvatarSetupError };
