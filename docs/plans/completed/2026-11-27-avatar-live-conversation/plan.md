@@ -69,9 +69,9 @@ draws the character. They talk over the child-process IPC channel with typed mes
 `modelsDir: string|null`, `endOfSpeechSilenceMs: int 200-5000`, `bargeInMs: int 50-5000`, `unloadAfterIdleMinutes: int >= 1`,
 `threads: int 1-32`, `model: string|null`.
 
-- [ ] Test: config without `avatar` gives the defaults; `avatar.historyExchanges: 0` is valid; `voice: 10` and `language: "de"` fail.
-- [ ] Implement schema (`.default(() => AvatarConfigSchema.parse({}))` in `ConfigSchema`) and `DEFAULTS.avatar`.
-- [ ] `npx vitest run src/core/config.test.ts` passes. Commit.
+- [x] Test: config without `avatar` gives the defaults; `avatar.historyExchanges: 0` is valid; `voice: 10` and `language: "de"` fail.
+- [x] Implement schema (`.default(() => AvatarConfigSchema.parse({}))` in `ConfigSchema`) and `DEFAULTS.avatar`.
+- [x] `npx vitest run src/core/config.test.ts` passes. Commit.
 
 ### Task 2: Text for speech
 
@@ -88,10 +88,10 @@ draws the character. They talk over the child-process IPC channel with typed mes
 - `detectLanguage(text: string, fallback: "cs"|"en"): "cs"|"en"` - `cs` when the text has Czech diacritics or at least 2 common
   Czech words; `en` when it has at least 2 common English words and no diacritics; else `fallback`.
 
-- [ ] Tests for each rule above, including: `"Je 12.30. Jdeme."` -> 2 sentences; streamed deltas `"Ahoj, j"`, `"ak se máš? Dob"`,
+- [x] Tests for each rule above, including: `"Je 12.30. Jdeme."` -> 2 sentences; streamed deltas `"Ahoj, j"`, `"ak se máš? Dob"`,
   `"ře."` -> `["Ahoj, jak se máš?"]` then flush `["Dobře."]`; `toSpeechText("**Hotovo** - viz `x.ts` 🙂 https://a.b")` ->
   `"Hotovo - viz x.ts"`; `toSpeechText("```js\na\n```")` -> `""`.
-- [ ] Implement, run tests, commit.
+- [x] Implement, run tests, commit.
 
 ### Task 3: History log
 
@@ -103,7 +103,7 @@ draws the character. They talk over the child-process IPC channel with typed mes
 `[Context: the last messages of our previous voice conversation]` and lists `User:` / `Assistant:` lines, then
 `[End of context. The new conversation starts now.]`). The file is trimmed to the last 200 exchanges on append.
 
-- [ ] Tests, implement, commit.
+- [x] Tests, implement, commit.
 
 ### Task 4: Protocol and controller
 
@@ -140,23 +140,23 @@ interface Controller {
 ```
 
 Rules to test (each is one test):
-- [ ] Utterance -> `message(user)` -> agent turn -> sentences synthesized in order -> `audio` messages -> `recordExchange` once with
+- [x] Utterance -> `message(user)` -> agent turn -> sentences synthesized in order -> `audio` messages -> `recordExchange` once with
   the full answer -> state `idle` after `onPlayback("idle")`.
-- [ ] Empty or 1-character transcript: no agent turn, state `idle`.
-- [ ] Merge: second utterance before the first `audio` was sent and before any `tool_start` -> first turn interrupted, agent gets
+- [x] Empty or 1-character transcript: no agent turn, state `idle`.
+- [x] Merge: second utterance before the first `audio` was sent and before any `tool_start` -> first turn interrupted, agent gets
   `"<first> <second>"` as one message; only one exchange recorded.
-- [ ] Barge-in: `onSpeechSustained(>= bargeInMs)` while `speaking` -> `stop` sent, TTS queue dropped, `agent.interrupt()` called,
+- [x] Barge-in: `onSpeechSustained(>= bargeInMs)` while `speaking` -> `stop` sent, TTS queue dropped, `agent.interrupt()` called,
   state `listening`; the next utterance is sent alone (no merge).
-- [ ] Working: `onSpeechSustained` while `working` does nothing; a finished utterance with text interrupts and is sent as the next
+- [x] Working: `onSpeechSustained` while `working` does nothing; a finished utterance with text interrupts and is sent as the next
   message; an utterance with empty text does not interrupt.
-- [ ] `tool_start` -> state `working` with `detail` = tool name; next `text_delta` -> `thinking`/`speaking` flow continues.
-- [ ] `setListening(false)` while a turn runs keeps the turn; `stopAll()` interrupts, sends `stop`, state `idle`.
-- [ ] Agent `error` event -> `error` message to shell, state `error`, next utterance works.
-- [ ] `synthesize` returns `null` or throws for one sentence: that sentence is skipped, the rest is spoken.
-- [ ] Interrupt with no running turn and double interrupt: no throw.
-- [ ] Timing log: one `turn_timing` event per answered turn with `sttMs`, `agentFirstSentenceMs`, `ttsFirstMs`.
-- [ ] The assistant `message` is sent incrementally (`final: false`) per sentence and once with `final: true` and the full text.
-- [ ] Implement, run, commit.
+- [x] `tool_start` -> state `working` with `detail` = tool name; next `text_delta` -> `thinking`/`speaking` flow continues.
+- [x] `setListening(false)` while a turn runs keeps the turn; `stopAll()` interrupts, sends `stop`, state `idle`.
+- [x] Agent `error` event -> `error` message to shell, state `error`, next utterance works.
+- [x] `synthesize` returns `null` or throws for one sentence: that sentence is skipped, the rest is spoken.
+- [x] Interrupt with no running turn and double interrupt: no throw.
+- [x] Timing log: one `turn_timing` event per answered turn with `sttMs`, `agentFirstSentenceMs`, `ttsFirstMs`.
+- [x] The assistant `message` is sent incrementally (`final: false`) per sentence and once with `final: true` and the full text.
+- [x] Implement, run, commit.
 
 ### Task 5: Speech engine, models, runtime
 
@@ -190,11 +190,11 @@ createSherpaEngine(sherpa: unknown, dirs: ModelDirs, cfg: { voice; speed; thread
   `node_modules/electron` or `node_modules/sherpa-onnx-node` is missing: `confirm()` (false -> throw `AvatarSetupError`), write a
   `package.json`, run `npm install electron@45.5.0 sherpa-onnx-node@2.0.3` there. `loadSherpa` uses `createRequire` from that dir.
 
-- [ ] Tests `models.test.ts` (fake fetch + fake extract in a temp dir): fresh download; resume sends `Range` and appends; checksum
+- [x] Tests `models.test.ts` (fake fetch + fake extract in a temp dir): fresh download; resume sends `Range` and appends; checksum
   mismatch removes the part file and throws; existing model is not downloaded again; a leftover `.tmp` directory is replaced.
-- [ ] Tests `runtime.test.ts`: both present -> no confirm, no npm; missing + confirm false -> `AvatarSetupError`; missing + yes ->
+- [x] Tests `runtime.test.ts`: both present -> no confirm, no npm; missing + confirm false -> `AvatarSetupError`; missing + yes ->
   `run` called with the pinned versions.
-- [ ] Implement, run, commit.
+- [x] Implement, run, commit.
 
 ### Task 6: Live agent
 
@@ -224,11 +224,11 @@ createClaudeLiveAgent(args: { agentOptions: AgentOptions; config: Config; sessio
 - `createTerminalSessionFromConfig` gets optional `sessionKey` (default `TERMINAL_SESSION_KEY`) and returns also `agentOptions`
   and `redact`. `clearSession(sessionKey)` is called by the avatar on start.
 
-- [ ] Tests `claude-live.test.ts` with a fake `queryFn`: two turns use ONE query; text deltas mapped; `interrupt()` calls the SDK
+- [x] Tests `claude-live.test.ts` with a fake `queryFn`: two turns use ONE query; text deltas mapped; `interrupt()` calls the SDK
   interrupt and the turn ends with `partial: true`; interrupt when idle does not throw; a query that throws makes the next turn
   start a new query with `resume`; options contain `includePartialMessages: true`, the style prompt and the model override.
-- [ ] Tests `live-agent.test.ts`: wrapper forwards events; interrupt ends the generator.
-- [ ] Existing agent-runner and terminal tests still pass. Commit.
+- [x] Tests `live-agent.test.ts`: wrapper forwards events; interrupt ends the generator.
+- [x] Existing agent-runner and terminal tests still pass. Commit.
 
 ### Task 7: Electron shell
 
@@ -249,9 +249,9 @@ createClaudeLiveAgent(args: { agentOptions: AgentOptions; config: Config; sessio
   idle), conversation panel with "earlier" messages greyed, error and progress text, animation loop (mouth, blink, sway, brows).
   Sizes: bubble window 84 x 84, expanded window 640 x 440, card 230 x 300.
 
-- [ ] Test `character.test.ts`: every id gives SVG with `lipU` and `lipL`; unknown id falls back to `brown-red-dress`;
+- [x] Test `character.test.ts`: every id gives SVG with `lipU` and `lipL`; unknown id falls back to `brown-red-dress`;
   `mouthPaths(0, 0)` and `(1, 1)` give different lower-lip paths and no `NaN`.
-- [ ] Implement. Smoke check by hand: `electron --ozone-platform=x11 dist/avatar/shell/main.cjs` with env `PA_AVATAR_DEMO=1`
+- [x] Implement. Smoke check by hand: `electron --ozone-platform=x11 dist/avatar/shell/main.cjs` with env `PA_AVATAR_DEMO=1`
   (shell animates states without a host). Screenshot with `capturePage`, check pixels. Commit.
 
 ### Task 8: Host, command, end-to-end
@@ -269,11 +269,11 @@ Modify `src/cli.ts`, `src/cli.test.ts`, `CLAUDE.md`, `README.md`.
   LLM), `--exit-after <seconds>`.
 - `cli.ts`: command `avatar` in the command list and help text; `README.md` and `CLAUDE.md` get a short section.
 
-- [ ] `host.test.ts` with fake shell process, fake speech engine and fake agent: `finish` leads to cleanup and resolved promise;
+- [x] `host.test.ts` with fake shell process, fake speech engine and fake agent: `finish` leads to cleanup and resolved promise;
   shell exit leads to the same; the first agent message contains the history preamble, the second does not; `expanded false`
   calls `stopAll`; `pcm` frames are ignored when not listening.
-- [ ] `pipeline.test.ts` (skipped when `<dataDir>/models` or the runtime is missing): TTS of a Czech sentence -> resample to 16 kHz
+- [x] `pipeline.test.ts` (skipped when `<dataDir>/models` or the runtime is missing): TTS of a Czech sentence -> resample to 16 kHz
   -> VAD -> STT gives text that contains the key words.
-- [ ] Full run: `npm run build`, `pa avatar --test-wav <cs question> --exit-after 40` with the real agent; check the log for the
+- [x] Full run: `npm run build`, `pa avatar --test-wav <cs question> --exit-after 40` with the real agent; check the log for the
   transcript, the answer and `turn_timing`. Then `npx vitest run` and `npx tsc --noEmit` clean. Commit.
-- [ ] Live acceptance list of design section 7.10 by the user. After acceptance move this folder to `docs/plans/completed/`.
+- [x] Live acceptance list of design section 7.10 by the user. After acceptance move this folder to `docs/plans/completed/`.

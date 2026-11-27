@@ -1,6 +1,6 @@
 # Avatar - live voice conversation with the assistant (design)
 
-Date: 2026-11-27. Status: design, waiting for approval. Source request: `docs/plans/backlog/avatar/spec.md`.
+Date: 2026-11-27. Status: implemented and accepted by the user on 2026-11-27. Source request: `docs/plans/backlog/avatar/spec.md`.
 
 ## 1. Intent
 
