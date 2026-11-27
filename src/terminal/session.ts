@@ -11,7 +11,7 @@ import { loadHabits, markHabit } from "../heartbeat/habits.js";
 import { createCronToolManager } from "../cron/tool.js";
 import { handleExec } from "../exec/tool.js";
 import { getSession, listSessions } from "../exec/process-registry.js";
-import { buildAgentOptions } from "../core/agent-runner.js";
+import { buildAgentOptions, type AgentOptions } from "../core/agent-runner.js";
 import { createBackend } from "../backends/factory.js";
 import { createLogger } from "../core/logger.js";
 import type { AgentBackend } from "../backends/interface.js";
@@ -24,6 +24,10 @@ export interface TerminalSession {
   config: Config;
   backend: AgentBackend;
   sessionKey: string;
+  /** Options of the Claude Agent SDK, for callers that drive the SDK themselves (avatar mode). */
+  agentOptions: AgentOptions;
+  /** Redactor for persisted text, when one is configured. */
+  redact?: (text: string) => string;
   /** Release resources (vector store, embedder, cron timer). */
   cleanup: () => Promise<void>;
 }
@@ -115,6 +119,8 @@ export async function createTerminalSessionFromConfig(args: {
   config: Config;
   configDir: string;
   deps?: TerminalSessionDeps;
+  /** Session key of the conversation. Default: the terminal session. */
+  sessionKey?: string;
 }): Promise<TerminalSession> {
   const initializeStartupMemoryServicesImpl =
     args.deps?.initializeStartupMemoryServices ?? initializeStartupMemoryServices;
@@ -208,7 +214,9 @@ export async function createTerminalSessionFromConfig(args: {
   return {
     config: args.config,
     backend,
-    sessionKey: TERMINAL_SESSION_KEY,
+    sessionKey: args.sessionKey ?? TERMINAL_SESSION_KEY,
+    agentOptions,
+    redact,
     cleanup: async () => {
       memoryWatcher?.close();
       // No new index runs, and let a running one finish before the store and model are closed.

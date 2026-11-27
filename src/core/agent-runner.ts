@@ -486,6 +486,135 @@ export async function runAgentTurn(
 // streamAgentTurn
 // ---------------------------------------------------------------------------
 
+// ---------------------------------------------------------------------------
+// SDK message -> StreamEvent mapping
+// ---------------------------------------------------------------------------
+
+export interface SdkEventMapper {
+  /** Map one SDK message to the stream events it produces. */
+  map(msg: unknown): StreamEvent[];
+  /** Text of the complete assistant messages seen until now. */
+  readonly responseText: string;
+  /** Text streamed as deltas since the last complete assistant message (not yet in `responseText`). */
+  readonly pendingText: string;
+}
+
+/**
+ * Create the mapper from SDK messages to stream events for one turn.
+ * Shared by `streamAgentTurn` and by the long-lived avatar session.
+ */
+export function createSdkEventMapper(): SdkEventMapper {
+  let responseText = "";
+  let pendingText = "";
+  // Track active tool_use blocks by content block index for input buffering
+  const activeTools = new Map<number, { toolName: string; jsonChunks: string[] }>();
+  // Track whether stream_events were received since the last assistant message.
+  // When true, text/tool content was already yielded via streaming — the
+  // complete assistant message only needs to accumulate responseText.
+  let hasStreamedSinceLastAssistant = false;
+
+  function map(raw: unknown): StreamEvent[] {
+    const msg = raw as { type?: string };
+    const out: StreamEvent[] = [];
+    if (msg.type === "stream_event") {
+      const streamMsg = msg as SDKPartialAssistantMessage;
+      const event = (streamMsg as any).event;
+      if (!event) return out;
+
+      hasStreamedSinceLastAssistant = true;
+
+      if (event.type === "content_block_delta") {
+        const delta = event.delta;
+        if (delta?.type === "text_delta" && delta.text) {
+          pendingText += delta.text;
+          out.push({ type: "text_delta", text: delta.text });
+        } else if (delta?.type === "input_json_delta" && delta.partial_json != null) {
+          const tool = activeTools.get(event.index);
+          if (tool) {
+            tool.jsonChunks.push(delta.partial_json);
+          }
+        }
+      } else if (event.type === "content_block_start") {
+        const block = event.content_block;
+        if (block?.type === "tool_use" && block.name) {
+          activeTools.set(event.index, { toolName: block.name, jsonChunks: [] });
+          out.push({ type: "tool_start", toolName: block.name });
+        }
+      } else if (event.type === "content_block_stop") {
+        const tool = activeTools.get(event.index);
+        if (tool) {
+          const rawJson = tool.jsonChunks.join("");
+          let input: Record<string, unknown> = {};
+          if (rawJson) {
+            try {
+              input = JSON.parse(rawJson);
+            } catch {
+              // Malformed JSON — yield empty input
+            }
+          }
+          out.push({ type: "tool_input", toolName: tool.toolName, input });
+          activeTools.delete(event.index);
+        }
+      }
+    } else if (msg.type === "tool_progress") {
+      const toolMsg = msg as any;
+      out.push({
+        type: "tool_progress",
+        toolName: toolMsg.tool_name as string,
+        elapsedSeconds: toolMsg.elapsed_time_seconds as number,
+      });
+    } else if (
+      msg.type === "assistant" &&
+      (msg as SDKAssistantMessage).message?.content
+    ) {
+      const assistantMsg = msg as SDKAssistantMessage;
+      for (const block of assistantMsg.message.content) {
+        if (typeof block === "string") {
+          responseText += block;
+          if (!hasStreamedSinceLastAssistant) {
+            out.push({ type: "text_delta", text: block });
+          }
+        } else if (
+          typeof block === "object" &&
+          block !== null &&
+          "type" in block
+        ) {
+          const typed = block as unknown as { type: string; [k: string]: unknown };
+          if (typed.type === "text" && "text" in typed) {
+            const text = typed.text as string;
+            responseText += text;
+            if (!hasStreamedSinceLastAssistant) {
+              out.push({ type: "text_delta", text });
+            }
+          } else if (typed.type === "tool_use" && "name" in typed) {
+            const toolName = typed.name as string;
+            if (!hasStreamedSinceLastAssistant) {
+              out.push({ type: "tool_start", toolName });
+              const input = (typed.input ?? {}) as Record<string, unknown>;
+              out.push({ type: "tool_input", toolName, input });
+            }
+          }
+        }
+      }
+      // Reset for the next turn — stream events for the next assistant
+      // message (if any) will set this back to true.
+      hasStreamedSinceLastAssistant = false;
+      pendingText = "";
+    }
+    return out;
+  }
+
+  return {
+    map,
+    get responseText() {
+      return responseText;
+    },
+    get pendingText() {
+      return pendingText;
+    },
+  };
+}
+
 /**
  * Streaming variant of `runAgentTurn()` — an async generator that yields
  * `StreamEvent` objects as they arrive from the SDK.
@@ -550,12 +679,7 @@ export async function* streamAgentTurn(
   let partial = false;
   const turnMessages: SessionMessage[] = [userMsg];
 
-  // Track active tool_use blocks by content block index for input buffering
-  const activeTools = new Map<number, { toolName: string; jsonChunks: string[] }>();
-  // Track whether stream_events were received since the last assistant message.
-  // When true, text/tool content was already yielded via streaming — the
-  // complete assistant message only needs to accumulate responseText.
-  let hasStreamedSinceLastAssistant = false;
+  const mapper = createSdkEventMapper();
 
   try {
     for await (const msg of result) {
@@ -567,90 +691,8 @@ export async function* streamAgentTurn(
       ) {
         sdkSessionIds.set(sessionKey, msg.session_id as string);
       }
-
-      if (msg.type === "stream_event") {
-        const streamMsg = msg as SDKPartialAssistantMessage;
-        const event = (streamMsg as any).event;
-        if (!event) continue;
-
-        hasStreamedSinceLastAssistant = true;
-
-        if (event.type === "content_block_delta") {
-          const delta = event.delta;
-          if (delta?.type === "text_delta" && delta.text) {
-            yield { type: "text_delta", text: delta.text };
-          } else if (delta?.type === "input_json_delta" && delta.partial_json != null) {
-            const tool = activeTools.get(event.index);
-            if (tool) {
-              tool.jsonChunks.push(delta.partial_json);
-            }
-          }
-        } else if (event.type === "content_block_start") {
-          const block = event.content_block;
-          if (block?.type === "tool_use" && block.name) {
-            activeTools.set(event.index, { toolName: block.name, jsonChunks: [] });
-            yield { type: "tool_start", toolName: block.name };
-          }
-        } else if (event.type === "content_block_stop") {
-          const tool = activeTools.get(event.index);
-          if (tool) {
-            const raw = tool.jsonChunks.join("");
-            let input: Record<string, unknown> = {};
-            if (raw) {
-              try {
-                input = JSON.parse(raw);
-              } catch {
-                // Malformed JSON — yield empty input
-              }
-            }
-            yield { type: "tool_input", toolName: tool.toolName, input };
-            activeTools.delete(event.index);
-          }
-        }
-      } else if (msg.type === "tool_progress") {
-        const toolMsg = msg as any;
-        yield {
-          type: "tool_progress",
-          toolName: toolMsg.tool_name as string,
-          elapsedSeconds: toolMsg.elapsed_time_seconds as number,
-        };
-      } else if (
-        msg.type === "assistant" &&
-        (msg as SDKAssistantMessage).message?.content
-      ) {
-        const assistantMsg = msg as SDKAssistantMessage;
-        for (const block of assistantMsg.message.content) {
-          if (typeof block === "string") {
-            responseText += block;
-            if (!hasStreamedSinceLastAssistant) {
-              yield { type: "text_delta", text: block };
-            }
-          } else if (
-            typeof block === "object" &&
-            block !== null &&
-            "type" in block
-          ) {
-            const typed = block as unknown as { type: string; [k: string]: unknown };
-            if (typed.type === "text" && "text" in typed) {
-              const text = typed.text as string;
-              responseText += text;
-              if (!hasStreamedSinceLastAssistant) {
-                yield { type: "text_delta", text };
-              }
-            } else if (typed.type === "tool_use" && "name" in typed) {
-              const toolName = typed.name as string;
-              if (!hasStreamedSinceLastAssistant) {
-                yield { type: "tool_start", toolName };
-                const input = (typed.input ?? {}) as Record<string, unknown>;
-                yield { type: "tool_input", toolName, input };
-              }
-            }
-          }
-        }
-        // Reset for the next turn — stream events for the next assistant
-        // message (if any) will set this back to true.
-        hasStreamedSinceLastAssistant = false;
-      }
+      for (const event of mapper.map(msg)) yield event;
+      responseText = mapper.responseText;
     }
   } catch (err) {
     const isTransportError =
