@@ -12,6 +12,13 @@
   <div id="side">
     <div id="bubble" role="status" aria-live="polite"></div>
     <div id="chat" aria-label="Conversation"></div>
+    <form id="composer" autocomplete="off">
+      <input id="message" type="text" maxlength="4000" placeholder="Type a message…" aria-label="Message to the assistant"
+        autocomplete="off" spellcheck="false">
+      <button id="send" type="submit" title="Send message" aria-label="Send message" disabled>
+        <svg viewBox="0 0 24 24"><path d="M5 12h13M12 6l6 6-6 6"/></svg>
+      </button>
+    </form>
   </div>
   <div id="col">
     <div id="face" role="button" tabindex="0" aria-label="Avatar - click to open or close, drag to move" data-state="idle"></div>

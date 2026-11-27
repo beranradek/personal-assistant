@@ -50,6 +50,8 @@ export interface AvatarHost {
 }
 
 const SHUTDOWN_GRACE_MS = 2000;
+/** Longest typed message. Longer text is cut. */
+const MAX_TYPED_CHARS = 4000;
 
 function defaultTimer(fn: () => void, ms: number): () => void {
   const timer = setTimeout(fn, ms);
@@ -183,6 +185,16 @@ export function createAvatarHost(deps: AvatarHostDeps): AvatarHost {
     }, config.unloadAfterIdleMinutes * 60_000);
   }
 
+  /** A typed message works also with a muted microphone. The answer is spoken, so the models must be loaded. */
+  async function onTypedText(raw: unknown): Promise<void> {
+    if (!expanded || typeof raw !== "string") return;
+    const text = raw.slice(0, MAX_TYPED_CHARS);
+    await ensureLoaded();
+    if (!expanded || finished) return;
+    if (config.language === "auto") lastLanguage = detectLanguage(text, lastLanguage);
+    await controller.onText(text);
+  }
+
   async function shutdown(): Promise<void> {
     if (finished) return done;
     try {
@@ -226,6 +238,9 @@ export function createAvatarHost(deps: AvatarHostDeps): AvatarHost {
         break;
       case "playback":
         if (msg.state === "started" || msg.state === "idle") controller.onPlayback(msg.state);
+        break;
+      case "text":
+        void onTypedText(msg.text);
         break;
       case "position":
         if (Number.isFinite(msg.x) && Number.isFinite(msg.y)) deps.savePosition({ x: msg.x, y: msg.y });

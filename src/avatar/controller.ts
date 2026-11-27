@@ -37,6 +37,8 @@ export interface Controller {
   onSpeechSustained(ms: number): void;
   /** Voice detection: one complete utterance. */
   onUtterance(samples: Float32Array): Promise<void>;
+  /** A message that the user typed. It is handled like speech, also when the microphone is off. */
+  onText(text: string): Promise<void>;
   onPlayback(state: "started" | "idle"): void;
   /** True when the avatar is expanded and the microphone is not muted. */
   setListening(on: boolean): void;
@@ -282,6 +284,21 @@ export function createController(ports: ControllerPorts, opts: ControllerOptions
       if (state === "listening") restingState(turn);
       return;
     }
+    await acceptUserText(text, sttMs, stale);
+  }
+
+  /** Typed text is always intended: no noise rules, and the microphone state does not matter. */
+  async function handleText(raw: string): Promise<void> {
+    const text = raw.trim();
+    if (!text) return;
+    const myGeneration = generation;
+    ports.log("typed_text", { chars: text.length, state });
+    await acceptUserText(text, 0, () => myGeneration !== generation);
+  }
+
+  /** Start a turn for user text: merged with a turn that has not answered yet, or as the next message. */
+  async function acceptUserText(text: string, sttMs: number, stale: () => boolean): Promise<void> {
+    const running = turn;
 
     if (running && !running.startedAudio && !running.toolName) {
       // The user continued the sentence before the answer started: one merged message.
@@ -315,6 +332,12 @@ export function createController(ports: ControllerPorts, opts: ControllerOptions
 
     onUtterance(samples: Float32Array): Promise<void> {
       utteranceChain = utteranceChain.then(() => handleUtterance(samples));
+      return utteranceChain;
+    },
+
+    onText(text: string): Promise<void> {
+      const myGeneration = generation;
+      utteranceChain = utteranceChain.then(() => (myGeneration === generation ? handleText(text) : undefined));
       return utteranceChain;
     },
 

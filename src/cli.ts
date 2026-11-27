@@ -88,7 +88,7 @@ Commands:
                           [--assistant <cmd>] [--assistant-cwd <dir>] [-i|--interactive-shell] [--read-only]
                           [--session <name>] [--no-attach]
   avatar                Live voice conversation with an animated avatar on the desktop
-                          [--yes] [--test-wav <file>] [--fake-agent] [--exit-after <seconds>]
+                          [--yes] [--test-wav <file>] [--test-text <text>] [--fake-agent] [--exit-after <seconds>]
   integapi <sub>        Integ-API commands (serve, list, health, gmail, calendar, auth)
   reflect               Run daily reflection for yesterday (or --date YYYY-MM-DD)
   episode-eval          Run the built-in episodic memory evaluation fixture corpus [--json] [--output <path>]

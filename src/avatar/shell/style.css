@@ -140,6 +140,29 @@ body[data-layout="bubble"] #bubble { display: block; }
   scrollbar-width: thin;
 }
 body[data-layout="chat"] #chat { display: block; }
+/* Text input under the conversation: in one row with the buttons under the avatar */
+body[data-layout="chat"] #side { padding-bottom: 10px; }
+#composer { display: none; gap: 8px; margin-top: 10px; align-items: center; }
+body[data-layout="chat"] #composer { display: flex; }
+#message {
+  flex: 1;
+  min-width: 0;
+  height: 34px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 17px;
+  background: var(--panel);
+  color: var(--ink);
+  font: inherit;
+  box-shadow: 0 1px 6px rgba(20, 24, 40, 0.3);
+  outline: none;
+}
+#message::placeholder { color: var(--muted-ink); }
+#message:focus-visible { box-shadow: 0 1px 6px rgba(20, 24, 40, 0.3), 0 0 0 2px var(--speaking); }
+#send { flex: none; background: var(--speaking); color: #fff; }
+#send:hover { background: #6a5ae6; color: #fff; }
+#send:disabled { background: var(--panel); color: #b9bdcb; cursor: default; transform: none; }
+
 #chat p { margin: 0 0 8px; overflow-wrap: anywhere; }
 #chat p:last-child { margin-bottom: 0; }
 #chat .who { display: block; font-size: 11px; font-weight: 600; letter-spacing: 0.02em; color: var(--muted-ink); }

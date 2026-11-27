@@ -19,6 +19,8 @@ export type ShellToHost =
   /** Microphone audio: 16 kHz mono, 512 samples. */
   | { type: "pcm"; samples: Float32Array }
   | { type: "playback"; state: "started" | "idle" }
+  /** A message typed in the conversation panel. */
+  | { type: "text"; text: string }
   | { type: "position"; x: number; y: number }
   | { type: "finish" };
 
@@ -26,6 +28,8 @@ export type HostToShell =
   | { type: "init"; character: string; position: WindowPosition | null; earlier: Exchange[] }
   /** Ask the shell to expand the avatar (test support). */
   | { type: "expand" }
+  /** Ask the shell to send this text through its text input (test support). */
+  | { type: "typeText"; text: string }
   | { type: "state"; value: AvatarState; detail?: string }
   /** A message with an `id` that the shell already has replaces the text of that message. */
   | { type: "message"; role: "user" | "assistant"; text: string; final: boolean; id: string }

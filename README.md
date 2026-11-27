@@ -155,6 +155,8 @@ Headless mode with adapters and heartbeats (periodic checking of reminders, proc
 - Click the bubble to open it. She listens only when she is open and the microphone is not muted.
 - Speak Czech or English. She answers with voice and mouth motion. Speak during her answer to stop her.
 - Three buttons under the avatar: mute microphone, show conversation (text), finish conversation.
+- The conversation panel has a text input at the bottom: type what is hard to say (a URL, a name) and press Enter.
+  She answers a typed message like a spoken one. It works also with a muted microphone.
 - Drag the avatar to move it. The position is remembered.
 - She uses the same workspace, memory, MCP servers, skills and security rules as terminal mode.
 

@@ -3,13 +3,17 @@ import { parseAvatarArgs, createEchoAgent, resampleTo16k } from "./index.js";
 
 describe("parseAvatarArgs", () => {
   it("gives the defaults for no flags", () => {
-    expect(parseAvatarArgs(["avatar"])).toEqual({ testWav: null, fakeAgent: false, exitAfterSeconds: null, yes: false });
+    expect(parseAvatarArgs(["avatar"])).toEqual({
+      testWav: null, testText: null, fakeAgent: false, exitAfterSeconds: null, yes: false,
+    });
   });
 
   it("reads the test flags", () => {
     expect(parseAvatarArgs(["avatar", "--test-wav", "/tmp/q.wav", "--fake-agent", "--exit-after", "40", "--yes"])).toEqual({
-      testWav: "/tmp/q.wav", fakeAgent: true, exitAfterSeconds: 40, yes: true,
+      testWav: "/tmp/q.wav", testText: null, fakeAgent: true, exitAfterSeconds: 40, yes: true,
     });
+    expect(parseAvatarArgs(["avatar", "--test-text", "Ahoj https://a.b"]).testText).toBe("Ahoj https://a.b");
+    expect(() => parseAvatarArgs(["avatar", "--test-text"])).toThrow(/--test-text/);
   });
 
   it("rejects a flag without its value and an invalid number", () => {

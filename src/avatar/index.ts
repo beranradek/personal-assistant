@@ -29,6 +29,8 @@ const log = createLogger("avatar");
 export interface AvatarArgs {
   /** Feed this WAV file as microphone input (test support). */
   testWav: string | null;
+  /** Send this text through the text input of the conversation panel (test support). */
+  testText: string | null;
   /** Use an agent that repeats the user text (no LLM, test support). */
   fakeAgent: boolean;
   exitAfterSeconds: number | null;
@@ -37,7 +39,7 @@ export interface AvatarArgs {
 }
 
 export function parseAvatarArgs(args: string[]): AvatarArgs {
-  const out: AvatarArgs = { testWav: null, fakeAgent: false, exitAfterSeconds: null, yes: false };
+  const out: AvatarArgs = { testWav: null, testText: null, fakeAgent: false, exitAfterSeconds: null, yes: false };
   const rest = args.slice(args.indexOf("avatar") + 1);
   for (let i = 0; i < rest.length; i++) {
     const flag = rest[i]!;
@@ -47,6 +49,10 @@ export function parseAvatarArgs(args: string[]): AvatarArgs {
       const value = rest[++i];
       if (!value) throw new Error("--test-wav needs a file path");
       out.testWav = value;
+    } else if (flag === "--test-text") {
+      const value = rest[++i];
+      if (!value) throw new Error("--test-text needs a text");
+      out.testText = value;
     } else if (flag === "--exit-after") {
       const value = Number(rest[++i]);
       if (!Number.isFinite(value) || value <= 0) throw new Error("--exit-after needs a number of seconds");
@@ -267,7 +273,7 @@ export async function runAvatar(configDir: string, argv: string[]): Promise<void
             }
           },
           log: (event, data) => log.info({ event, ...data }, "avatar"),
-          ignoreMicrophone: args.testWav !== null,
+          ignoreMicrophone: args.testWav !== null || args.testText !== null,
         });
 
         onCleanup("conversation", () => host.shutdown());
@@ -295,7 +301,17 @@ export async function runAvatar(configDir: string, argv: string[]): Promise<void
             host.feedAudio(padded);
           });
         }
-        if (args.exitAfterSeconds !== null) setTimeout(stop, args.exitAfterSeconds * 1000).unref();
+        if (args.testText !== null) {
+        const typed = args.testText;
+        void host.ready.then(async () => {
+          shell.send({ type: "expand" });
+          while (running && !speech.loaded) await new Promise((resolve) => setTimeout(resolve, 200));
+          if (!running) return;
+          log.info("typing the test text");
+          shell.send({ type: "typeText", text: typed });
+        });
+      }
+      if (args.exitAfterSeconds !== null) setTimeout(stop, args.exitAfterSeconds * 1000).unref();
 
         await host.done;
       },

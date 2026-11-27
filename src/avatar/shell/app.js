@@ -12,6 +12,9 @@ const chat = document.getElementById("chat");
 const muteButton = document.getElementById("mute");
 const showButton = document.getElementById("show");
 const finishButton = document.getElementById("finish");
+const composer = document.getElementById("composer");
+const messageInput = document.getElementById("message");
+const sendButton = document.getElementById("send");
 
 /** A pointer press that moves less than this is a click, not a drag. */
 const CLICK_SLOP_PX = 4;
@@ -156,6 +159,13 @@ api.onMessage((msg) => {
   switch (msg.type) {
     case "init": init(msg); break;
     case "expand": setExpanded(true); break;
+    case "typeText":
+      // Test support: use the real input and form.
+      if (!chatOpen) showButton.click();
+      messageInput.value = String(msg.text);
+      messageInput.dispatchEvent(new Event("input"));
+      composer.requestSubmit();
+      break;
     case "state": setState(msg.value, msg.detail); break;
     case "message": showMessage(msg); break;
     case "audio": if (expanded) audio.play(msg.samples, msg.sampleRate); break;
@@ -213,6 +223,20 @@ showButton.addEventListener("click", () => {
   renderText();
   chat.scrollTop = chat.scrollHeight;
 });
+// Typed message: for text that is hard to say (a URL, a name). She answers it like a spoken message.
+messageInput.addEventListener("input", () => {
+  sendButton.disabled = messageInput.value.trim() === "";
+});
+composer.addEventListener("submit", (event) => {
+  event.preventDefault();
+  const text = messageInput.value.trim();
+  if (!text) return;
+  api.send({ type: "text", text });
+  messageInput.value = "";
+  sendButton.disabled = true;
+  messageInput.focus();
+});
+
 finishButton.addEventListener("click", () => {
   audio.stop();
   audio.stopMic();
@@ -282,6 +306,12 @@ if (demo) {
     showMessage({ role: "user", text: "A co zítra?", id: "u1" });
     showMessage({ role: "assistant", text: "Jasně, podívám se na to. Zítra v devět hodin máte poradu s týmem a potom oběd ve dvanáct třicet.", id: "a1" });
   }
-  if (step === 3) showButton.click();
+  if (step === 3) {
+    showButton.click();
+    if (query.get("typed")) {
+      messageInput.value = query.get("typed");
+      messageInput.dispatchEvent(new Event("input"));
+    }
+  }
   renderText();
 }

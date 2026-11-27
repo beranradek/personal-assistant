@@ -317,4 +317,43 @@ describe("avatar host", () => {
     await t.host.done;
     expect(t.recorded).toHaveLength(1);
   });
+
+  it("sends typed text to the agent, also when the microphone is muted", async () => {
+    const t = setup();
+    t.fromShell({ type: "expanded", value: true });
+    await settle();
+    t.fromShell({ type: "muted", value: true });
+    t.fromShell({ type: "text", text: "Open https://example.com please" });
+    await settle();
+    expect(t.agentMessages).toEqual(["Open https://example.com please"]);
+    expect(t.synthesized).toEqual([{ text: "It is ten o'clock now.", lang: "en" }]);
+  });
+
+  it("waits for the speech models before it handles typed text", async () => {
+    const t = setup();
+    t.fromShell({ type: "expanded", value: true });
+    t.fromShell({ type: "text", text: "Ahoj, jsi tam?" });
+    await settle();
+    expect(t.counts().loads).toBe(1);
+    expect(t.agentMessages).toEqual(["Ahoj, jsi tam?"]);
+    expect(t.sent.some((m) => m.type === "audio")).toBe(true);
+  });
+
+  it("ignores typed text when collapsed, text that is not a string, and cuts very long text", async () => {
+    const t = setup();
+    t.fromShell({ type: "text", text: "Ahoj" });
+    await settle();
+    expect(t.agentMessages).toEqual([]);
+
+    t.fromShell({ type: "expanded", value: true });
+    await settle();
+    t.rawFromShell({ type: "text", text: 42 });
+    t.rawFromShell({ type: "text" });
+    await settle();
+    expect(t.agentMessages).toEqual([]);
+
+    t.fromShell({ type: "text", text: "x".repeat(10_000) });
+    await settle();
+    expect(t.agentMessages[0]).toHaveLength(4000);
+  });
 });

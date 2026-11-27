@@ -407,4 +407,72 @@ describe("avatar controller", () => {
     t.controller.onSpeechSustained(300);
     expect(t.sent.some((m) => m.type === "stop")).toBe(true);
   });
+
+  describe("typed text", () => {
+    it("starts a turn from typed text, also when the microphone is off", async () => {
+      const t = setup();
+      t.controller.setListening(false);
+      await t.controller.onText("  Otevři https://example.com/a?b=1  ");
+      await settle();
+      expect(t.fake.messages()).toEqual(["Otevři https://example.com/a?b=1"]);
+      expect(t.sent).toContainEqual({ type: "message", role: "user", text: "Otevři https://example.com/a?b=1", final: true, id: "u1" });
+      t.fake.text("Stránka je otevřená.");
+      t.fake.done("Stránka je otevřená.");
+      await settle();
+      expect(t.synthesized).toEqual(["Stránka je otevřená."]);
+      expect(t.exchanges).toEqual([["Otevři https://example.com/a?b=1", "Stránka je otevřená."]]);
+    });
+
+    it("ignores empty typed text", async () => {
+      const t = setup();
+      await t.controller.onText("   ");
+      await settle();
+      expect(t.fake.messages()).toEqual([]);
+    });
+
+    it("accepts typed text that is only a short word or a URL", async () => {
+      const t = setup();
+      await t.controller.onText("https://example.com");
+      await settle();
+      expect(t.fake.messages()).toEqual(["https://example.com"]);
+    });
+
+    it("joins typed text with speech that came just before it", async () => {
+      const t = setup({ transcripts: ["Podívej se na tuhle adresu."] });
+      await t.utter();
+      await settle();
+      await t.controller.onText("https://example.com/clanek");
+      await settle();
+      expect(t.fake.interrupts()).toBe(1);
+      expect(t.fake.messages()[1]).toBe("Podívej se na tuhle adresu. https://example.com/clanek");
+    });
+
+    it("stops the spoken answer and tool work, and is sent alone", async () => {
+      const t = setup({ transcripts: ["Vyprávěj mi dlouhý příběh."] });
+      await t.utter();
+      await settle();
+      t.fake.text("Bylo nebylo jedno království. ");
+      await settle();
+      t.controller.onPlayback("started");
+      await t.controller.onText("ok");
+      await settle();
+      expect(t.sent.some((m) => m.type === "stop")).toBe(true);
+      expect(t.fake.messages()[1]).toBe("ok");
+    });
+
+    it("does not start a turn when the avatar was stopped before the text was handled", async () => {
+      let release: () => void = () => {};
+      const gate = new Promise<void>((resolve) => (release = resolve));
+      const t = setup({ transcripts: ["První věta pro tebe."], transcribeGate: gate });
+      const spoken = t.utter();
+      const typed = t.controller.onText("Smaž všechno.");
+      await settle();
+      await t.controller.stopAll();
+      release();
+      await spoken;
+      await typed;
+      await settle();
+      expect(t.fake.messages()).toEqual([]);
+    });
+  });
 });

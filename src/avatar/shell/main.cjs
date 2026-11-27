@@ -15,7 +15,7 @@ const LAYOUTS = {
   chat: { width: 640, height: 470 },
 };
 const SCREEN_MARGIN = 40;
-const TO_HOST_TYPES = new Set(["ready", "expanded", "muted", "pcm", "playback", "finish"]);
+const TO_HOST_TYPES = new Set(["ready", "expanded", "muted", "pcm", "playback", "text", "finish"]);
 const DEMO = process.env.PA_AVATAR_DEMO === "1";
 const INDEX_FILE = path.join(__dirname, "index.html");
 const INDEX_URL = pathToFileURL(INDEX_FILE).href;
@@ -117,7 +117,11 @@ function createWindow() {
     win = null;
     app.quit();
   });
-  const demoQuery = { demo: process.env.PA_AVATAR_DEMO_LAYOUT || "bubble", character: process.env.PA_AVATAR_DEMO_CHARACTER || "" };
+  const demoQuery = {
+    demo: process.env.PA_AVATAR_DEMO_LAYOUT || "bubble",
+    character: process.env.PA_AVATAR_DEMO_CHARACTER || "",
+    typed: process.env.PA_AVATAR_DEMO_TYPED || "",
+  };
   win.loadFile(INDEX_FILE, DEMO ? { query: demoQuery } : {});
   if (DEMO && process.env.PA_AVATAR_DEMO_SHOT) {
     // Visual check support: save a picture of the page and stop.
