@@ -169,10 +169,13 @@ export function createController(ports: ControllerPorts, opts: ControllerOptions
           rawText += event.text;
           enqueue(splitter.push(event.text));
         } else if (event.type === "tool_start") {
+          // Speak what she said before the tool work ("I will look at it."), and keep the next text apart from it.
+          enqueue(splitter.flush());
+          if (rawText && !/\s$/.test(rawText)) rawText += " ";
           t.toolName = event.toolName;
           if (state !== "speaking") setState("working", event.toolName);
         } else if (event.type === "result") {
-          finalText = event.response || rawText;
+          finalText = event.response;
         } else if (event.type === "error") {
           failed = true;
           ports.send({ type: "error", text: event.error });
@@ -185,9 +188,14 @@ export function createController(ports: ControllerPorts, opts: ControllerOptions
       }
     }
 
-    if (!t.cancelled && !failed) enqueue(splitter.flush());
+    if (!t.cancelled && !failed) {
+      // A backend without a text stream gives the answer only in the result.
+      if (!rawText.trim() && finalText) enqueue(splitter.push(finalText));
+      enqueue(splitter.flush());
+    }
     t.agentDone = true;
     await speech;
+    ports.log("turn_end", { seq: t.seq, cancelled: t.cancelled, failed, sentences: t.spoken.length });
     if (t.cancelled) return;
 
     turn = null;
@@ -195,7 +203,7 @@ export function createController(ports: ControllerPorts, opts: ControllerOptions
       setState("error");
       return;
     }
-    const answer = (finalText ?? rawText).trim();
+    const answer = (rawText.trim() ? rawText : (finalText ?? "")).trim();
     if (answer) {
       ports.send({ type: "message", role: "assistant", text: toSpeechText(answer) || answer, final: true, id: `a${t.seq}` });
       ports.recordExchange(t.userText, answer);
@@ -221,6 +229,7 @@ export function createController(ports: ControllerPorts, opts: ControllerOptions
       finished: Promise.resolve(),
     };
     turn = t;
+    ports.log("turn_start", { seq: t.seq, merged: userMsgId !== undefined });
     ports.send({ type: "message", role: "user", text: userText, final: true, id: t.userMsgId });
     setState("thinking");
     t.finished = runTurn(t).catch((err) => {
@@ -238,6 +247,7 @@ export function createController(ports: ControllerPorts, opts: ControllerOptions
       ports.log("stt_failed", { error: String(err) });
     }
     const sttMs = ports.now() - sttStart;
+    ports.log("utterance", { chars: text.length, sttMs, state });
     if (text.length < MIN_TRANSCRIPT_CHARS) {
       if (state === "listening") restingState(turn);
       return;

@@ -45,6 +45,7 @@ const VALID_COMMANDS = [
   "remote",
   "claude",
   "agents-view",
+  "avatar",
 ] as const;
 type Command = (typeof VALID_COMMANDS)[number];
 
@@ -86,6 +87,8 @@ Commands:
   agents-view           tmux view: assistant left, agent sessions right (writable)
                           [--assistant <cmd>] [--assistant-cwd <dir>] [-i|--interactive-shell] [--read-only]
                           [--session <name>] [--no-attach]
+  avatar                Live voice conversation with an animated avatar on the desktop
+                          [--yes] [--test-wav <file>] [--fake-agent] [--exit-after <seconds>]
   integapi <sub>        Integ-API commands (serve, list, health, gmail, calendar, auth)
   reflect               Run daily reflection for yesterday (or --date YYYY-MM-DD)
   episode-eval          Run the built-in episodic memory evaluation fixture corpus [--json] [--output <path>]
@@ -586,6 +589,20 @@ async function main(): Promise<void> {
     case "daemon":
       await startDaemon(configDir);
       break;
+    case "avatar": {
+      // Loaded on demand: only this command needs the avatar code.
+      const { runAvatar, AvatarSetupError } = await import("./avatar/index.js");
+      try {
+        await runAvatar(configDir, args);
+      } catch (err) {
+        if (err instanceof AvatarSetupError || (err instanceof Error && /^(Unknown option|--)/.test(err.message))) {
+          console.error(err.message);
+          process.exit(1);
+        }
+        throw err;
+      }
+      process.exit(0);
+    }
     case "mcp-server":
       await startMcpServer(configDir);
       break;

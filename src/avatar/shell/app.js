@@ -155,6 +155,7 @@ function init(msg) {
 api.onMessage((msg) => {
   switch (msg.type) {
     case "init": init(msg); break;
+    case "expand": setExpanded(true); break;
     case "state": setState(msg.value, msg.detail); break;
     case "message": showMessage(msg); break;
     case "audio": if (expanded) audio.play(msg.samples, msg.sampleRate); break;

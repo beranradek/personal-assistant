@@ -11,6 +11,8 @@ export interface LiveAgent {
    * After `interrupt()` it ends with `result` and `partial: true`.
    */
   runTurn(message: string): AsyncGenerator<StreamEvent>;
+  /** Start the agent session now, so that the first turn does not wait for it. */
+  prepare?(): void;
   /** Stop the running turn. Does nothing when no turn runs. */
   interrupt(): Promise<void>;
   close(): Promise<void>;

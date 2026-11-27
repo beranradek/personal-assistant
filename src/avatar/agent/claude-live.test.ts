@@ -181,4 +181,63 @@ describe("createClaudeLiveAgent", () => {
     expect(content).toContain("remember this");
     expect(content).toContain("echo remember this");
   });
+
+  it("starts the SDK query before the first turn when it is prepared", async () => {
+    const sdk = fakeSdk(async function* (text) {
+      yield delta(`echo ${text}`);
+      yield result();
+    });
+    const agent = make(sdk);
+    agent.prepare?.();
+    expect(sdk.queries).toHaveLength(1);
+    await collect(agent.runTurn("one"));
+    expect(sdk.queries).toHaveLength(1);
+    await agent.close();
+  });
+
+  it("ends an interrupted turn when the SDK gives no result in the grace time", async () => {
+    const never = new Promise<void>(() => {});
+    const sdk = fakeSdk(async function* () {
+      yield { type: "system", subtype: "init", session_id: "sdk-1" };
+      yield delta("Stuck answer");
+      await never;
+    });
+    const agent = createClaudeLiveAgent({
+      agentOptions, config, sessionKey: "avatar--default", appendSystemPrompt: "", model: null, queryFn: sdk.queryFn, interruptGraceMs: 20,
+    });
+    const events: StreamEvent[] = [];
+    for await (const e of agent.runTurn("hello")) {
+      events.push(e);
+      if (e.type === "text_delta") void agent.interrupt();
+    }
+    expect(events[events.length - 1]).toMatchObject({ type: "result", response: "Stuck answer", partial: true });
+    await agent.close();
+  });
+
+  it("does not drop a session that is still starting when a turn is interrupted", async () => {
+    let release: () => void = () => {};
+    const started = new Promise<void>((resolve) => (release = resolve));
+    const sdk = fakeSdk(async function* (text) {
+      await started;
+      yield { type: "system", subtype: "init", session_id: "sdk-1" };
+      if (text === "first") {
+        yield result();
+        return;
+      }
+      yield delta(`echo ${text}`);
+      yield result();
+    });
+    const agent = createClaudeLiveAgent({
+      agentOptions, config, sessionKey: "avatar--default", appendSystemPrompt: "", model: null, queryFn: sdk.queryFn, interruptGraceMs: 20,
+    });
+    const first = collect(agent.runTurn("first"));
+    await agent.interrupt();
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    release();
+    expect((await first)[0]).toMatchObject({ type: "result", partial: true });
+    const second = await collect(agent.runTurn("second"));
+    expect(second[second.length - 1]).toMatchObject({ type: "result", response: "echo second" });
+    expect(sdk.queries).toHaveLength(1);
+    await agent.close();
+  });
 });

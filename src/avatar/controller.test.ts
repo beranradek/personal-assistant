@@ -330,4 +330,28 @@ describe("avatar controller", () => {
     await settle();
     expect(t.fake.messages()).toEqual(["Vyprávěj mi dlouhý příběh.", "Stačí, děkuji."]);
   });
+
+  it("speaks the text before a tool starts, and keeps the text after the tool as a new sentence", async () => {
+    const t = setup({ transcripts: ["Co je v mé složce?"] });
+    await t.utter();
+    await settle();
+    t.fake.text("Podívám se do složky.");
+    t.fake.tool("Bash");
+    await settle();
+    expect(t.synthesized).toEqual(["Podívám se do složky."]);
+    t.fake.text("Jsou tam tři soubory.");
+    t.fake.done("Podívám se do složky.Jsou tam tři soubory.");
+    await settle();
+    expect(t.synthesized).toEqual(["Podívám se do složky.", "Jsou tam tři soubory."]);
+    expect(t.exchanges).toEqual([["Co je v mé složce?", "Podívám se do složky. Jsou tam tři soubory."]]);
+  });
+
+  it("speaks an answer that comes only in the result event", async () => {
+    const t = setup({ transcripts: ["Kolik je sedm krát osm?"] });
+    await t.utter();
+    await settle();
+    t.fake.done("Je to padesát šest.");
+    await settle();
+    expect(t.synthesized).toEqual(["Je to padesát šest."]);
+  });
 });

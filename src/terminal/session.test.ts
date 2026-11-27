@@ -3,7 +3,7 @@ import { createTerminalSessionFromConfig, TERMINAL_SESSION_KEY } from "./session
 import { DEFAULTS } from "../core/config.js";
 import type { AgentBackend } from "../backends/interface.js";
 
-function deps() {
+function deps(counter?: { rearms: number }) {
   const backend = { name: "fake", clearSession() {} } as unknown as AgentBackend;
   const agentOptions = { marker: "agent-options" };
   return {
@@ -23,7 +23,7 @@ function deps() {
       collectMemoryFiles: (async () => []) as never,
       createMemoryWatcher: (() => ({ close() {} })) as never,
       readMemoryFiles: (async () => "") as never,
-      createCronToolManager: (() => ({ handleAction: async () => ({}), rearmTimer: async () => {}, stop() {} })) as never,
+      createCronToolManager: (() => ({ handleAction: async () => ({}), rearmTimer: async () => void (counter && counter.rearms++), stop() {} })) as never,
       createAssistantServer: (() => ({})) as never,
       buildAgentOptions: (() => agentOptions) as never,
       createBackend: (async () => backend) as never,
@@ -51,5 +51,15 @@ describe("createTerminalSessionFromConfig", () => {
     expect(session.agentOptions).toBe(d.agentOptions);
     expect(session.redact?.("a secret")).toBe("a ***");
     await session.cleanup();
+  });
+
+  it("arms the cron timer by default, and not when the caller turns it off", async () => {
+    const counter = { rearms: 0 };
+    const a = await createTerminalSessionFromConfig({ config, configDir: "/x", deps: deps(counter).deps });
+    expect(counter.rearms).toBe(1);
+    const b = await createTerminalSessionFromConfig({ config, configDir: "/x", deps: deps(counter).deps, armCronTimer: false });
+    expect(counter.rearms).toBe(1);
+    await a.cleanup();
+    await b.cleanup();
   });
 });

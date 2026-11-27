@@ -77,12 +77,25 @@ function createInputStream() {
 
 type LiveQuery = AsyncIterator<unknown> & { interrupt?: () => Promise<unknown>; close?: () => void };
 
+interface LiveSession {
+  query: LiveQuery;
+  input: ReturnType<typeof createInputStream>;
+  /** The SDK process sent its first message: the start (MCP servers and so on) is complete. */
+  initialized: boolean;
+  /** Resolves when this session is dropped: releases a reader that waits for the next SDK message. */
+  dropped: Promise<typeof DROPPED>;
+  drop(): void;
+}
+
+const DROPPED: unique symbol = Symbol("dropped");
+
 export function createClaudeLiveAgent(args: ClaudeLiveAgentArgs): LiveAgent {
   const queryFn = args.queryFn ?? query;
   const graceMs = args.interruptGraceMs ?? INTERRUPT_GRACE_MS;
-  let live: { query: LiveQuery; input: ReturnType<typeof createInputStream> } | null = null;
+  let live: LiveSession | null = null;
   let sdkSessionId: string | null = null;
   let turnActive = false;
+  let turnId = 0;
   let interrupted = false;
 
   function buildOptions(): Options {
@@ -99,14 +112,16 @@ export function createClaudeLiveAgent(args: ClaudeLiveAgentArgs): LiveAgent {
     } as unknown as Options;
   }
 
-  function ensureQuery(): NonNullable<typeof live> {
+  function ensureQuery(): LiveSession {
     if (live) return live;
     const input = createInputStream();
     const q = queryFn({ prompt: input as unknown as AsyncIterable<SDKUserMessage>, options: buildOptions() });
     const iterator = (q as unknown as AsyncIterable<unknown>)[Symbol.asyncIterator]() as LiveQuery;
     iterator.interrupt = (q as unknown as LiveQuery).interrupt?.bind(q);
     iterator.close = (q as unknown as LiveQuery).close?.bind(q);
-    live = { query: iterator, input };
+    let drop: () => void = () => {};
+    const dropped = new Promise<typeof DROPPED>((resolve) => (drop = () => resolve(DROPPED)));
+    live = { query: iterator, input, initialized: false, dropped, drop };
     return live;
   }
 
@@ -114,6 +129,7 @@ export function createClaudeLiveAgent(args: ClaudeLiveAgentArgs): LiveAgent {
     const current = live;
     live = null;
     if (!current) return;
+    current.drop();
     current.input.close();
     try {
       current.query.close?.();
@@ -154,10 +170,12 @@ export function createClaudeLiveAgent(args: ClaudeLiveAgentArgs): LiveAgent {
       const responseSoFar = () => mapper.responseText + mapper.pendingText;
       interrupted = false;
       turnActive = true;
+      turnId++;
       let failure: string | null = null;
 
       try {
-        const { query: q, input } = ensureQuery();
+        const session = ensureQuery();
+        const { query: q, input } = session;
         await appendPromptLog(
           args.config.security.dataDir,
           {
@@ -182,7 +200,9 @@ export function createClaudeLiveAgent(args: ClaudeLiveAgentArgs): LiveAgent {
         } as unknown as SDKUserMessage);
 
         for (;;) {
-          const next = await q.next();
+          const next = await Promise.race([q.next(), session.dropped]);
+          if (next === DROPPED) break;
+          session.initialized = true;
           if (next.done) {
             // The SDK process ended. The next turn starts a new query and resumes the session.
             dropQuery();
@@ -190,6 +210,7 @@ export function createClaudeLiveAgent(args: ClaudeLiveAgentArgs): LiveAgent {
             break;
           }
           const msg = next.value as { type?: string; session_id?: string };
+          log.debug({ type: msg.type, subtype: (msg as { subtype?: string }).subtype }, "sdk message");
           if (msg.session_id) sdkSessionId = msg.session_id;
           if (msg.type === "result") break;
           for (const event of mapper.map(msg)) yield event;
@@ -217,18 +238,31 @@ export function createClaudeLiveAgent(args: ClaudeLiveAgentArgs): LiveAgent {
       if (!turnActive || !live || interrupted) return;
       interrupted = true;
       const current = live;
-      const timer = setTimeout(() => {
-        if (turnActive && live === current) {
-          log.warn("interrupted turn did not end; closing the SDK query");
-          dropQuery();
+      const interruptedTurn = turnId;
+      const check = () => {
+        if (!turnActive || turnId !== interruptedTurn || live !== current) return;
+        if (!current.initialized) {
+          // The SDK process still starts. It handles the interrupt when the start is complete: do not kill it.
+          setTimeout(check, graceMs).unref?.();
+          return;
         }
-      }, graceMs);
-      timer.unref?.();
+        log.warn("interrupted turn did not end; closing the SDK query");
+        dropQuery();
+      };
+      setTimeout(check, graceMs).unref?.();
       try {
         await current.query.interrupt?.();
       } catch (err) {
         log.warn({ err }, "SDK interrupt failed; closing the SDK query");
         if (live === current) dropQuery();
+      }
+    },
+
+    prepare(): void {
+      try {
+        ensureQuery();
+      } catch (err) {
+        log.warn({ err }, "could not start the agent session early");
       }
     },
 

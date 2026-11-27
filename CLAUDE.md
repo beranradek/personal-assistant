@@ -7,6 +7,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 A secured, sandboxed personal assistant powered by the Claude Agent SDK for TypeScript. Two modes:
 - **Terminal mode** (`pa terminal`): Interactive readline REPL
 - **Daemon mode** (`pa daemon`): Headless service with Telegram/Slack adapters, heartbeat scheduler, and message queue
+- **Avatar mode** (`pa avatar`): Live voice conversation (Czech/English) with an animated always-on-top avatar
 
 Installable globally via `npm run build && npm link`, providing the `pa` CLI command.
 
@@ -18,6 +19,7 @@ Node.js 22+ required. Uses ESM (`"type": "module"`).
 # Global CLI (after npm run build && npm link)
 pa terminal              # Interactive terminal mode
 pa daemon                # Headless daemon mode
+pa avatar                # Live voice conversation with the desktop avatar
 pa init                  # Create default ~/.personal-assistant/settings.json
 pa --config <path> ...   # Override settings.json location
 
@@ -59,6 +61,7 @@ For Telegram and Slack adapters, the queue uses `streamAgentTurn()` to stream in
 | `exec/` | Background process spawning with in-memory registry and completion events |
 | `tmux-agents/` | Optional `agent_session_*` tools: project coding agents in tmux sessions (service, registry, runner, screen detectors, tool table). Off by default. Also `pa agents-view` (`view.ts`, `view-cli.ts`): assistant and agent panes in the user's tmux |
 | `remote/` | Remote interactive session: Telegram or Slack DM <-> live Claude Code session. `bridge` (sessions, queue, progress), `telegram-router` (`/attach`, `/detach`, `/status`, `/pa`), `slack-router` (`/cc`), `channels/` (`telegram-channel`, `slack-channel`, `slack-format`), `routes` (token-protected `/remote/*` HTTP routes), `token`, `control-client`. `spawner`, `terminal-opener`, `spawn-control` (`/cc new`, `/cc exit`: tmux sessions on an own socket + terminal window, opt-in `claudeCode.remote.newSession`). Hook command in `claude/remote-hook.ts` (bin `pa-remote-hook` = `claude/remote-hook-cli.ts`, needs `npm link`). Off by default |
+| `avatar/` | `pa avatar`: live voice conversation. Node "host" (`host`, `controller` = pure turn state machine, `agent/claude-live` = one long-lived SDK query with interrupt, `speech/` = sherpa-onnx VAD/STT/TTS + model download, `runtime` = on-demand install of Electron and sherpa-onnx into `<dataDir>/avatar/runtime`, `history`, `text/`) and Electron "shell" (`shell/*`, plain JS copied to `dist` by `scripts/copy-avatar-shell.mjs`: window, microphone, playback, SVG character). Host <-> shell: JSON over child-process IPC, audio as base64. Electron and sherpa-onnx are not in `package.json` |
 | `tools/` | MCP servers: `memory-server` (memory_search tool) and `assistant-server` (cron_list, cron_create, cron_update, cron_remove, exec, process tools) |
 | `templates/` | Workspace seed files (AGENTS.md, SOUL.md, USER.md, MEMORY.md, HEARTBEAT.md) with Czech variants in `cs/` |
 
@@ -80,7 +83,7 @@ For Telegram and Slack adapters, the queue uses `streamAgentTurn()` to stream in
 
 `~/.personal-assistant/settings.json` (create with `pa init`). Loaded once at startup (no hot-reload). Deep-merged over defaults, validated with Zod. Override location with `--config <path>` or `PA_CONFIG` env var.
 
-Key sections: `security` (command allowlist, workspace/data paths, additional read/write dirs), `adapters` (telegram/slack), `heartbeat`, `gateway`, `agent` (model, maxTurns), `session` (maxHistoryMessages, compaction), `memory` (hybrid search weights/thresholds), `mcpServers`, `claudeCode.remote` (remote Telegram session mode, off by default).
+Key sections: `security` (command allowlist, workspace/data paths, additional read/write dirs), `adapters` (telegram/slack), `heartbeat`, `gateway`, `agent` (model, maxTurns), `session` (maxHistoryMessages, compaction), `memory` (hybrid search weights/thresholds), `mcpServers`, `claudeCode.remote` (remote Telegram session mode, off by default), `avatar` (voice, language, character, history, timing).
 
 ## Runtime Directories
 

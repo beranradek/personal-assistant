@@ -7,6 +7,10 @@ import * as episodeEvalRunner from "./memory/episodes/eval-runner.js";
 
 describe("cli", () => {
   describe("parseCommand", () => {
+    it('parses "avatar" subcommand', () => {
+      expect(parseCommand(["node", "cli.js", "avatar"])).toBe("avatar");
+    });
+
     it('parses "terminal" subcommand', () => {
       const result = parseCommand(["node", "cli.js", "terminal"]);
       expect(result).toBe("terminal");

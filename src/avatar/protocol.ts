@@ -24,6 +24,8 @@ export type ShellToHost =
 
 export type HostToShell =
   | { type: "init"; character: string; position: WindowPosition | null; earlier: Exchange[] }
+  /** Ask the shell to expand the avatar (test support). */
+  | { type: "expand" }
   | { type: "state"; value: AvatarState; detail?: string }
   /** A message with an `id` that the shell already has replaces the text of that message. */
   | { type: "message"; role: "user" | "assistant"; text: string; final: boolean; id: string }

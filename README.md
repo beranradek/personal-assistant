@@ -148,6 +148,43 @@ Interactive terminal for direct conversation. Type messages and get responses. P
 
 Headless mode with adapters and heartbeats (periodic checking of reminders, processes, tasks to be completed etc.). The daemon starts enabled adapters (Telegram/Slack), the heartbeat scheduler, and processes messages through a serialized queue.
 
+### Avatar Mode
+
+`pa avatar` starts a live voice conversation with the assistant. An animated avatar floats on the desktop, always on top.
+
+- Click the bubble to open it. She listens only when she is open and the microphone is not muted.
+- Speak Czech or English. She answers with voice and mouth motion. Speak during her answer to stop her.
+- Three buttons under the avatar: mute microphone, show conversation (text), finish conversation.
+- Drag the avatar to move it. The position is remembered.
+- She uses the same workspace, memory, MCP servers, skills and security rules as terminal mode.
+
+First start: `pa avatar` asks before it installs Electron and the speech library into `<dataDir>/avatar/runtime` (about 400 MB),
+and it downloads the speech models into `<dataDir>/models` (about 620 MB). Speech runs on your computer (sherpa-onnx: Parakeet
+TDT v3 for speech to text, Supertonic 3 for text to speech, Silero VAD). No audio leaves the computer and no audio is stored.
+The agent uses the configured backend (Claude or Codex subscription).
+
+Settings (`avatar` section of `settings.json`):
+
+| Key | Default | Meaning |
+|---|---|---|
+| `language` | `"auto"` | Speech output language: `auto`, `cs`, `en` |
+| `voice` | `0` | Voice id 0-9 |
+| `speed` | `1.05` | Speech speed |
+| `character` | `"brown-red-dress"` | `blonde-red-dress`, `brunette-navy-blazer`, `redhead-green-top`, `dark-white-blouse`, `blonde-blue-suit`, `brown-yellow-sweater`, `brown-red-dress` |
+| `historyExchanges` | `10` | Exchanges of the last conversation that she knows at the start. `0` = fresh start |
+| `model` | `null` | Agent model for avatar mode. `null` = `agent.model` |
+| `modelsDir` | `null` | Speech models directory. `null` = `<dataDir>/models` |
+| `endOfSpeechSilenceMs` | `700` | Silence that ends your turn |
+| `bargeInMs` | `250` | Length of your speech that stops her answer |
+| `unloadAfterIdleMinutes` | `10` | Speech models are released after this time in the closed state |
+| `threads` | `4` | CPU threads for the speech models |
+
+Notes:
+
+- Linux with GNOME on Wayland: the window runs through XWayland, because only this lets it stay on top.
+- Any voice near the microphone can give commands while she is open and not muted. Mute or close her when you do not use her.
+- With the Codex backend she starts to speak only when the full answer is complete.
+
 ## Configuration
 
 Run `pa init` to create a default `~/.personal-assistant/settings.json`. Edit it to customize your setup. The file is loaded at startup and not hot-reloaded. Override the location with `--config <path>` or the `PA_CONFIG` env var. `PA_CONFIG` contains only the path to the directory holding `settings.json` (for example `PA_CONFIG=/srv/pa-config`); it is not a JSON value and must not contain credentials.

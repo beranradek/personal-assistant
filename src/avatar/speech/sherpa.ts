@@ -23,12 +23,19 @@ const VAD_BUFFER_SECONDS = 60;
 /** Diffusion steps of Supertonic: 5 is the tested balance of speed and quality. */
 const TTS_STEPS = 5;
 
+/** The native library reads typed arrays from the start of their buffer: give it arrays that own their buffer. */
+function owned(samples: Float32Array): Float32Array {
+  return samples.byteOffset === 0 && samples.buffer.byteLength === samples.byteLength ? samples : Float32Array.from(samples);
+}
+
 export function createSherpaEngine(sherpa: Sherpa, dirs: ModelDirs, cfg: SherpaEngineConfig): SpeechEngine {
   let vad: any = null;
   let recognizer: any = null;
   let tts: any = null;
   let inSpeech = false;
   let speechFrames = 0;
+  /** True only when the load, with the warm-up calls, is complete. */
+  let ready = false;
   /** One model call at a time: the models share the CPU threads. */
   let chain: Promise<unknown> = Promise.resolve();
 
@@ -44,11 +51,11 @@ export function createSherpaEngine(sherpa: Sherpa, dirs: ModelDirs, cfg: SherpaE
 
   return {
     get loaded() {
-      return recognizer !== null;
+      return ready;
     },
 
     async load(): Promise<void> {
-      if (recognizer) return;
+      if (ready) return;
       const t = (file: string) => path.join(dirs.tts, file);
       const s = (file: string) => path.join(dirs.stt, file);
       vad = new sherpa.Vad(
@@ -102,10 +109,12 @@ export function createSherpaEngine(sherpa: Sherpa, dirs: ModelDirs, cfg: SherpaE
       const warm = recognizer.createStream();
       warm.acceptWaveform({ samples: new Float32Array(MIC_SAMPLE_RATE / 2), sampleRate: MIC_SAMPLE_RATE });
       await recognizer.decodeAsync(warm);
+      ready = true;
     },
 
     unload(): void {
       // The native objects are released by the garbage collector.
+      ready = false;
       vad = null;
       recognizer = null;
       tts = null;
@@ -116,7 +125,7 @@ export function createSherpaEngine(sherpa: Sherpa, dirs: ModelDirs, cfg: SherpaE
     acceptAudio(frame: Float32Array): VadEvent[] {
       if (!vad) return [];
       const events: VadEvent[] = [];
-      vad.acceptWaveform(frame);
+      vad.acceptWaveform(owned(frame));
       if (vad.isDetected()) {
         if (!inSpeech) {
           inSpeech = true;
@@ -146,7 +155,7 @@ export function createSherpaEngine(sherpa: Sherpa, dirs: ModelDirs, cfg: SherpaE
       return serialized(async () => {
         requireLoaded();
         const stream = recognizer.createStream();
-        stream.acceptWaveform({ samples, sampleRate: MIC_SAMPLE_RATE });
+        stream.acceptWaveform({ samples: owned(samples), sampleRate: MIC_SAMPLE_RATE });
         await recognizer.decodeAsync(stream);
         return String(recognizer.getResult(stream).text ?? "").trim();
       });

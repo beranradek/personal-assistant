@@ -121,6 +121,11 @@ export async function createTerminalSessionFromConfig(args: {
   deps?: TerminalSessionDeps;
   /** Session key of the conversation. Default: the terminal session. */
   sessionKey?: string;
+  /**
+   * Arm the cron timer in this process. Default: true (terminal mode).
+   * Avatar mode turns it off: the daemon fires the jobs, and a second timer only causes write conflicts on the job store.
+   */
+  armCronTimer?: boolean;
 }): Promise<TerminalSession> {
   const initializeStartupMemoryServicesImpl =
     args.deps?.initializeStartupMemoryServices ?? initializeStartupMemoryServices;
@@ -194,7 +199,7 @@ export async function createTerminalSessionFromConfig(args: {
     },
   });
 
-  await cronManager.rearmTimer();
+  if (args.armCronTimer !== false) await cronManager.rearmTimer();
 
   const mcpServers: Record<string, unknown> = {
     ...args.config.mcpServers,
