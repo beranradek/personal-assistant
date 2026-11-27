@@ -127,7 +127,13 @@ function startShell(electronPath: string): ShellProcess {
       if (child.connected) child.send(msg);
     },
     onMessage: (callback) => void child.on("message", callback),
-    onExit: (callback) => void child.on("exit", callback),
+    onExit: (callback) => {
+      child.on("exit", callback);
+      child.on("error", (err) => {
+        log.error({ err }, "the avatar window could not start");
+        callback();
+      });
+    },
     kill: () => {
       if (child.exitCode === null) child.kill();
     },
@@ -190,10 +196,13 @@ export async function runAvatar(configDir: string, argv: string[]): Promise<void
     const inner = agent;
     let first = true;
     agent = {
-      runTurn: (message) => {
+      async *runTurn(message) {
         const text = first ? `${VOICE_STYLE_PROMPT}\n\n${message}` : message;
-        first = false;
-        return inner.runTurn(text);
+        for await (const event of inner.runTurn(text)) {
+          // Keep the style text until one turn is complete: an interrupted first turn can be lost.
+          if (event.type === "result" && !event.partial) first = false;
+          yield event;
+        }
       },
       prepare: () => inner.prepare?.(),
       interrupt: () => inner.interrupt(),

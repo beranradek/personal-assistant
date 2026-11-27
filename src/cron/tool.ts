@@ -12,6 +12,11 @@ const log = createLogger("cron-tool");
 export interface CronToolDeps {
   storePath: string;
   onJobFired?: (job: CronJob) => void | Promise<void>;
+  /**
+   * Never arm a timer in this process. For a process that only edits the job store (avatar mode):
+   * the daemon fires the jobs, and a second timer causes write conflicts on the store.
+   */
+  disableTimer?: boolean;
 }
 
 export interface CronToolResult {
@@ -219,6 +224,7 @@ export function createCronToolManager(deps: CronToolDeps) {
   let timerHandle: CronTimerHandle | null = null;
 
   async function rearmTimer() {
+    if (deps.disableTimer) return;
     timerHandle?.disarm();
     const jobs = await loadCronStore(deps.storePath);
     timerHandle = armTimer(jobs, async (job) => {

@@ -533,4 +533,20 @@ describe("createCronToolManager", () => {
     await vi.waitFor(() => expect(onJobFired).toHaveBeenCalledTimes(1), { timeout: 3000, interval: 50 });
     mgr.stop();
   });
+
+  it("never arms a timer when the timer is turned off, also after a job is added", async () => {
+    vi.useRealTimers();
+    const onJobFired = vi.fn();
+    const mgr = createCronToolManager({ storePath, onJobFired, disableTimer: true });
+    await mgr.rearmTimer();
+    const result = await mgr.handleAction("add", {
+      label: "Not fired here",
+      schedule: { type: "oneshot", iso: new Date(Date.now() + 80).toISOString() },
+      payload: { text: "Run now" },
+    });
+    expect(result.success).toBe(true);
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(onJobFired).not.toHaveBeenCalled();
+    mgr.stop();
+  });
 });

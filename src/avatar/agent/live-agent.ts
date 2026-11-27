@@ -28,17 +28,20 @@ const INTERRUPTED: unique symbol = Symbol("interrupted");
  */
 export function createBackendLiveAgent(backend: AgentBackend, sessionKey: string): LiveAgent {
   let onInterrupt: (() => void) | null = null;
+  /** Stop of the interrupted turn. One session must not run two backend turns at the same time. */
+  let stopping: Promise<unknown> = Promise.resolve();
 
   return {
     async *runTurn(message: string): AsyncGenerator<StreamEvent> {
+      await stopping;
       const turn = backend.runTurn(message, sessionKey);
       const interrupted = new Promise<typeof INTERRUPTED>((resolve) => (onInterrupt = () => resolve(INTERRUPTED)));
       try {
         for (;;) {
           const next = await Promise.race([turn.next(), interrupted]);
           if (next === INTERRUPTED) {
-            // Do not wait: the generator can only stop at its next event.
-            void turn.return(undefined).catch(() => undefined);
+            // Do not wait here: the generator can only stop at its next event. The next turn waits for it.
+            stopping = turn.return(undefined).catch(() => undefined);
             yield { type: "result", response: "", messages: [], partial: true };
             return;
           }

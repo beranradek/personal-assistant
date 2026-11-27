@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-A secured, sandboxed personal assistant powered by the Claude Agent SDK for TypeScript. Two modes:
+A secured, sandboxed personal assistant powered by the Claude Agent SDK for TypeScript. Three modes:
 - **Terminal mode** (`pa terminal`): Interactive readline REPL
 - **Daemon mode** (`pa daemon`): Headless service with Telegram/Slack adapters, heartbeat scheduler, and message queue
 - **Avatar mode** (`pa avatar`): Live voice conversation (Czech/English) with an animated always-on-top avatar

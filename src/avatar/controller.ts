@@ -63,7 +63,31 @@ interface Turn {
   finished: Promise<void>;
 }
 
-const MIN_TRANSCRIPT_CHARS = 2;
+/** A transcript needs this number of letters or digits to count as speech. */
+const MIN_TRANSCRIPT_LETTERS = 2;
+/** Sounds that the speech recognition writes for a cough, a breath or a hum. */
+const FILLERS = new Set(["hm", "hmm", "hmmm", "mm", "mmm", "mhm", "uh", "um", "eh", "ehm", "ah", "oh", "aha", "er"]);
+/** One word that may interrupt tool work. A longer utterance always may. */
+const STOP_WORDS = new Set([
+  "stop", "stůj", "počkej", "počkat", "dost", "stačí", "konec", "zruš", "zrušit", "přestaň", "ne", "ano",
+  "wait", "cancel", "enough", "no", "yes", "quit",
+]);
+
+function words(text: string): string[] {
+  return (text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).filter((word) => !FILLERS.has(word));
+}
+
+/** True when the transcript has real words, not only noise. */
+function isSpeech(text: string): boolean {
+  const real = words(text);
+  return real.join("").length >= MIN_TRANSCRIPT_LETTERS;
+}
+
+/** True when the transcript is clear enough to interrupt tool work: two words, or one stop word. */
+function mayInterruptWork(text: string): boolean {
+  const real = words(text);
+  return real.length >= 2 || (real.length === 1 && STOP_WORDS.has(real[0]!));
+}
 
 export function createController(ports: ControllerPorts, opts: ControllerOptions): Controller {
   let state: AvatarState = "idle";
@@ -72,6 +96,8 @@ export function createController(ports: ControllerPorts, opts: ControllerOptions
   let seq = 0;
   /** Audio was given to the shell and its playback has not ended. */
   let audioOutstanding = false;
+  /** Incremented by stopAll: an utterance that is still in work then must not start a turn. */
+  let generation = 0;
   /** Utterances are handled one at a time. */
   let utteranceChain: Promise<void> = Promise.resolve();
 
@@ -239,6 +265,8 @@ export function createController(ports: ControllerPorts, opts: ControllerOptions
 
   async function handleUtterance(samples: Float32Array): Promise<void> {
     if (!listening) return;
+    const myGeneration = generation;
+    const stale = () => myGeneration !== generation || !listening;
     const sttStart = ports.now();
     let text = "";
     try {
@@ -248,19 +276,22 @@ export function createController(ports: ControllerPorts, opts: ControllerOptions
     }
     const sttMs = ports.now() - sttStart;
     ports.log("utterance", { chars: text.length, sttMs, state });
-    if (text.length < MIN_TRANSCRIPT_CHARS) {
+    if (stale()) return;
+    const running = turn;
+    if (!isSpeech(text) || (running?.toolName && !running.startedAudio && !mayInterruptWork(text))) {
       if (state === "listening") restingState(turn);
       return;
     }
 
-    const running = turn;
     if (running && !running.startedAudio && !running.toolName) {
       // The user continued the sentence before the answer started: one merged message.
       await interruptTurn();
+      if (stale()) return;
       startTurn(`${running.userText} ${text}`, sttMs, running.userMsgId);
       return;
     }
     await interruptTurn();
+    if (stale()) return;
     if (audioOutstanding) stopPlayback();
     startTurn(text, sttMs);
   }
@@ -288,7 +319,11 @@ export function createController(ports: ControllerPorts, opts: ControllerOptions
     },
 
     onPlayback(playback: "started" | "idle"): void {
-      if (playback === "started") return;
+      if (playback === "started") {
+        // Also covers an "idle" report that crossed with the next audio chunk.
+        audioOutstanding = true;
+        return;
+      }
       audioOutstanding = false;
       if (state !== "speaking") return;
       if (turn && turn.pendingSentences > 0) return;
@@ -301,6 +336,7 @@ export function createController(ports: ControllerPorts, opts: ControllerOptions
     },
 
     async stopAll(): Promise<void> {
+      generation++;
       await interruptTurn();
       stopPlayback();
       setState("idle");

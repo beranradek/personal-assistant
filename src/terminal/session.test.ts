@@ -53,12 +53,19 @@ describe("createTerminalSessionFromConfig", () => {
     await session.cleanup();
   });
 
-  it("arms the cron timer by default, and not when the caller turns it off", async () => {
+  it("arms the cron timer by default, and turns the timer off when the caller asks for it", async () => {
     const counter = { rearms: 0 };
-    const a = await createTerminalSessionFromConfig({ config, configDir: "/x", deps: deps(counter).deps });
+    const seen: Array<boolean | undefined> = [];
+    const withSpy = () => {
+      const d = deps(counter).deps;
+      const inner = d.createCronToolManager as unknown as (o: { disableTimer?: boolean }) => unknown;
+      return { ...d, createCronToolManager: ((o: { disableTimer?: boolean }) => (seen.push(o.disableTimer), inner(o))) as never };
+    };
+    const a = await createTerminalSessionFromConfig({ config, configDir: "/x", deps: withSpy() });
     expect(counter.rearms).toBe(1);
-    const b = await createTerminalSessionFromConfig({ config, configDir: "/x", deps: deps(counter).deps, armCronTimer: false });
+    const b = await createTerminalSessionFromConfig({ config, configDir: "/x", deps: withSpy(), armCronTimer: false });
     expect(counter.rearms).toBe(1);
+    expect(seen).toEqual([false, true]);
     await a.cleanup();
     await b.cleanup();
   });

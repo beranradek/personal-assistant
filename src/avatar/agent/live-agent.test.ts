@@ -45,4 +45,31 @@ describe("createBackendLiveAgent", () => {
     await agent.interrupt();
     await agent.close();
   });
+
+  it("starts the next turn only after the interrupted backend turn has stopped", async () => {
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const order: string[] = [];
+    const agent = createBackendLiveAgent(
+      backendWith(async function* (message) {
+        order.push(`start ${message}`);
+        if (message === "one") {
+          yield { type: "tool_start", toolName: "Bash" };
+          await gate;
+          order.push("end one");
+        }
+        yield { type: "result", response: message, messages: [], partial: false };
+      }),
+      "k",
+    );
+    for await (const e of agent.runTurn("one")) if (e.type === "tool_start") void agent.interrupt();
+    const second = (async () => {
+      for await (const _ of agent.runTurn("two")) void _;
+    })();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(order).toEqual(["start one"]);
+    release();
+    await second;
+    expect(order).toEqual(["start one", "end one", "start two"]);
+  });
 });

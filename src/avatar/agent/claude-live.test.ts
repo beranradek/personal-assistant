@@ -240,4 +240,30 @@ describe("createClaudeLiveAgent", () => {
     expect(sdk.queries).toHaveLength(1);
     await agent.close();
   });
+
+  it("gives an error and does not start a query after it is closed", async () => {
+    const sdk = fakeSdk(async function* () {
+      yield result();
+    });
+    const agent = make(sdk);
+    await agent.close();
+    expect(await collect(agent.runTurn("hello"))).toEqual([{ type: "error", error: "The agent session is closed." }]);
+    expect(sdk.queries).toHaveLength(0);
+  });
+
+  it("drops a session that does not complete its start in the start limit after an interrupt", async () => {
+    const never = new Promise<void>(() => {});
+    const sdk = fakeSdk(async function* () {
+      await never;
+      yield result();
+    });
+    const agent = createClaudeLiveAgent({
+      agentOptions, config, sessionKey: "avatar--default", appendSystemPrompt: "", model: null, queryFn: sdk.queryFn,
+      interruptGraceMs: 10, startLimitMs: 40,
+    });
+    const first = collect(agent.runTurn("first"));
+    await agent.interrupt();
+    expect((await first)[0]).toMatchObject({ type: "result", partial: true });
+    await agent.close();
+  });
 });

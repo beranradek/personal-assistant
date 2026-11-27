@@ -111,6 +111,8 @@ function createWindow() {
   win.webContents.on("console-message", (event) => {
     if (event.level === "error" || event.level === "warning") console.error(`[avatar-shell] ${event.message}`);
   });
+  // A crashed page would leave an invisible window and a host that waits: stop, the host then ends the conversation.
+  win.webContents.on("render-process-gone", () => app.quit());
   win.on("closed", () => {
     win = null;
     app.quit();
@@ -130,7 +132,8 @@ function createWindow() {
 }
 
 function fromRenderer(event) {
-  return win && !win.isDestroyed() && event.sender === win.webContents && event.senderFrame.url.startsWith(INDEX_URL);
+  if (!win || win.isDestroyed() || event.sender !== win.webContents) return false;
+  return !!event.senderFrame && event.senderFrame.url.startsWith(INDEX_URL);
 }
 
 app.whenReady().then(() => {
@@ -143,6 +146,8 @@ app.whenReady().then(() => {
 
   ipcMain.on("avatar:to-host", (event, msg) => {
     if (!fromRenderer(event) || !msg || !TO_HOST_TYPES.has(msg.type)) return;
+    // The host needs a moment to stop the agent: do not stay on the screen in that time.
+    if (msg.type === "finish") win.hide();
     toHost(msg);
   });
   ipcMain.on("avatar:move", (event, dx, dy) => {

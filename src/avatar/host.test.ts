@@ -11,7 +11,8 @@ async function settle(): Promise<void> {
   for (let i = 0; i < 15; i++) await tick();
 }
 
-function setup(opts?: { earlier?: Exchange[]; loadFails?: boolean; unloadAfterIdleMinutes?: number; ignoreMicrophone?: boolean }) {
+function setup(opts?: { earlier?: Exchange[]; loadFails?: boolean; unloadAfterIdleMinutes?: number; ignoreMicrophone?: boolean;
+  partialFirst?: boolean; hangInterrupt?: boolean; appendGate?: Promise<void> }) {
   const sent: HostToShell[] = [];
   let onMessage: (msg: unknown) => void = () => {};
   let onExit: () => void = () => {};
@@ -70,11 +71,16 @@ function setup(opts?: { earlier?: Exchange[]; loadFails?: boolean; unloadAfterId
   const agent: LiveAgent = {
     async *runTurn(message) {
       agentMessages.push(message);
+      if (opts?.partialFirst && agentMessages.length === 1) {
+        yield { type: "result", response: "", messages: [], partial: true };
+        return;
+      }
       yield { type: "text_delta", text: "It is ten o'clock now." };
       yield { type: "result", response: "It is ten o'clock now.", messages: [], partial: false };
     },
     interrupt: async () => {
       interrupts++;
+      if (opts?.hangInterrupt) await new Promise<void>(() => {});
     },
     close: async () => {
       closed++;
@@ -89,7 +95,14 @@ function setup(opts?: { earlier?: Exchange[]; loadFails?: boolean; unloadAfterId
     shell,
     speech,
     agent,
-    history: { append: async (e) => void recorded.push(e), loadLast: async () => [] },
+    history: {
+      append: async (e) => {
+        await opts?.appendGate;
+        recorded.push(e);
+      },
+      loadLast: async () => [],
+    },
+    shutdownGraceMs: 30,
     earlier: opts?.earlier ?? [],
     position: { x: 100, y: 200 },
     savePosition: (p) => positions.push(p),
@@ -265,5 +278,43 @@ describe("avatar host", () => {
     expect(t.acceptedFrames).toHaveLength(2);
     expect(t.acceptedFrames[1]!.byteOffset).toBe(0);
     expect(t.acceptedFrames[1]![0]).toBe(512);
+  });
+
+  it("keeps the history context for the next message when the first turn was interrupted", async () => {
+    const t = setup({ earlier: [{ user: "Jak se máš?", assistant: "Dobře.", at: "t" }], partialFirst: true });
+    t.fromShell({ type: "expanded", value: true });
+    await settle();
+    await t.utter();
+    await t.utter();
+    await t.utter();
+    expect(t.agentMessages[1]).toContain("[Context: the last messages");
+    expect(t.agentMessages[2]).toBe("Kolik je hodin?");
+  });
+
+  it("finishes in the grace time when the agent does not answer the interrupt", async () => {
+    const t = setup({ hangInterrupt: true });
+    t.fromShell({ type: "expanded", value: true });
+    await settle();
+    void t.host.feedAudio; // keep the turn running: start one and do not let it end
+    await t.utter();
+    t.fromShell({ type: "finish" });
+    await t.host.done;
+    expect(t.counts()).toMatchObject({ closed: 1, killed: 1 });
+  });
+
+  it("waits for the history write before it reports done", async () => {
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const t = setup({ appendGate: gate });
+    t.fromShell({ type: "expanded", value: true });
+    await settle();
+    await t.utter();
+    let finished = false;
+    void t.host.shutdown().then(() => (finished = true));
+    await settle();
+    expect(finished).toBe(false);
+    release();
+    await t.host.done;
+    expect(t.recorded).toHaveLength(1);
   });
 });

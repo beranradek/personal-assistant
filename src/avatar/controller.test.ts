@@ -53,6 +53,7 @@ function setup(opts?: {
   transcripts?: string[];
   synthesize?: ControllerPorts["synthesize"];
   wrapAgent?: (agent: LiveAgent) => LiveAgent;
+  transcribeGate?: Promise<void>;
 }) {
   const fake = fakeAgent();
   const sent: HostToShell[] = [];
@@ -63,7 +64,10 @@ function setup(opts?: {
   let clock = 1000;
   const controller = createController(
     {
-      transcribe: async () => transcripts.shift() ?? "",
+      transcribe: async () => {
+        await opts?.transcribeGate;
+        return transcripts.shift() ?? "";
+      },
       synthesize:
         opts?.synthesize ??
         (async (text) => {
@@ -353,5 +357,54 @@ describe("avatar controller", () => {
     t.fake.done("Je to padesát šest.");
     await settle();
     expect(t.synthesized).toEqual(["Je to padesát šest."]);
+  });
+
+  it("does not start a turn when the avatar was stopped while the speech was transcribed", async () => {
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const t = setup({ transcripts: ["Smaž všechny moje soubory."], transcribeGate: gate });
+    const pending = t.utter();
+    await settle();
+    await t.controller.stopAll();
+    release();
+    await pending;
+    await settle();
+    expect(t.fake.messages()).toEqual([]);
+    expect(t.controller.state).toBe("idle");
+  });
+
+  it("ignores filler sounds and punctuation", async () => {
+    const t = setup({ transcripts: ["Hm.", "Mm-hmm.", "...", "Ehm, hmm."] });
+    for (let i = 0; i < 4; i++) await t.utter();
+    await settle();
+    expect(t.fake.messages()).toEqual([]);
+  });
+
+  it("does not interrupt tool work for one unclear word, but does for a stop word", async () => {
+    const t = setup({ transcripts: ["Najdi mi ten soubor.", "Dobře.", "Stop."] });
+    await t.utter();
+    await settle();
+    t.fake.tool("Grep");
+    await settle();
+    await t.utter();
+    await settle();
+    expect(t.fake.interrupts()).toBe(0);
+    await t.utter();
+    await settle();
+    expect(t.fake.interrupts()).toBe(1);
+    expect(t.fake.messages()[1]).toBe("Stop.");
+  });
+
+  it("keeps barge-in active when playback restarts after an idle report", async () => {
+    const t = setup({ transcripts: ["Řekni mi dvě věty prosím."] });
+    await t.utter();
+    await settle();
+    t.fake.text("První věta je tady. Druhá věta je tady.");
+    t.fake.done("První věta je tady. Druhá věta je tady.");
+    await settle();
+    t.controller.onPlayback("idle");
+    t.controller.onPlayback("started");
+    t.controller.onSpeechSustained(300);
+    expect(t.sent.some((m) => m.type === "stop")).toBe(true);
   });
 });

@@ -37,6 +37,8 @@ export const VOICE_STYLE_PROMPT = [
 
 /** When the SDK does not end an interrupted turn in this time, the query is closed and resumed later. */
 const INTERRUPT_GRACE_MS = 5000;
+/** The start of the SDK process with MCP servers takes 10 to 20 s. Longer than this is a hang. */
+const START_LIMIT_MS = 60_000;
 
 export interface ClaudeLiveAgentArgs {
   agentOptions: AgentOptions;
@@ -48,6 +50,8 @@ export interface ClaudeLiveAgentArgs {
   redact?: (text: string) => string;
   queryFn?: typeof query;
   interruptGraceMs?: number;
+  /** An interrupted session that has not completed its start after this time is dropped. */
+  startLimitMs?: number;
 }
 
 /** Async stream of user messages that the SDK query reads. */
@@ -92,6 +96,8 @@ const DROPPED: unique symbol = Symbol("dropped");
 export function createClaudeLiveAgent(args: ClaudeLiveAgentArgs): LiveAgent {
   const queryFn = args.queryFn ?? query;
   const graceMs = args.interruptGraceMs ?? INTERRUPT_GRACE_MS;
+  const startLimitMs = args.startLimitMs ?? START_LIMIT_MS;
+  let closed = false;
   let live: LiveSession | null = null;
   let sdkSessionId: string | null = null;
   let turnActive = false;
@@ -165,6 +171,10 @@ export function createClaudeLiveAgent(args: ClaudeLiveAgentArgs): LiveAgent {
 
   return {
     async *runTurn(message: string): AsyncGenerator<StreamEvent> {
+      if (closed) {
+        yield { type: "error", error: "The agent session is closed." };
+        return;
+      }
       const startedAt = new Date().toISOString();
       const mapper = createSdkEventMapper();
       const responseSoFar = () => mapper.responseText + mapper.pendingText;
@@ -239,9 +249,10 @@ export function createClaudeLiveAgent(args: ClaudeLiveAgentArgs): LiveAgent {
       interrupted = true;
       const current = live;
       const interruptedTurn = turnId;
+      const interruptedAt = Date.now();
       const check = () => {
         if (!turnActive || turnId !== interruptedTurn || live !== current) return;
-        if (!current.initialized) {
+        if (!current.initialized && Date.now() - interruptedAt < startLimitMs) {
           // The SDK process still starts. It handles the interrupt when the start is complete: do not kill it.
           setTimeout(check, graceMs).unref?.();
           return;
@@ -259,6 +270,7 @@ export function createClaudeLiveAgent(args: ClaudeLiveAgentArgs): LiveAgent {
     },
 
     prepare(): void {
+      if (closed) return;
       try {
         ensureQuery();
       } catch (err) {
@@ -267,6 +279,7 @@ export function createClaudeLiveAgent(args: ClaudeLiveAgentArgs): LiveAgent {
     },
 
     async close(): Promise<void> {
+      closed = true;
       dropQuery();
     },
   };

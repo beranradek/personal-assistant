@@ -32,6 +32,8 @@ export interface AvatarHostDeps {
   log(event: string, data?: Record<string, unknown>): void;
   /** Do not use the audio of the shell microphone (test runs that feed a recording). */
   ignoreMicrophone?: boolean;
+  /** Longest wait for the running turn to stop at shutdown. */
+  shutdownGraceMs?: number;
   /** Start a timer. Returns a function that cancels it. */
   setTimer?: (fn: () => void, ms: number) => () => void;
   now?: () => number;
@@ -46,6 +48,8 @@ export interface AvatarHost {
   /** Feed audio as if it came from the microphone (16 kHz mono). Test support. */
   feedAudio(samples: Float32Array): void;
 }
+
+const SHUTDOWN_GRACE_MS = 2000;
 
 function defaultTimer(fn: () => void, ms: number): () => void {
   const timer = setTimeout(fn, ms);
@@ -69,6 +73,9 @@ export function createAvatarHost(deps: AvatarHostDeps): AvatarHost {
   let resolveReady: () => void = () => {};
   const ready = new Promise<void>((resolve) => (resolveReady = resolve));
 
+  /** History writes in progress: shutdown waits for them, so the last exchange is not lost. */
+  const pendingWrites = new Set<Promise<void>>();
+
   const send = (msg: HostToShell): void => {
     if (finished) return;
     try {
@@ -78,12 +85,16 @@ export function createAvatarHost(deps: AvatarHostDeps): AvatarHost {
     }
   };
 
-  /** The history context goes before the first message of the conversation only. */
+  /**
+   * The history context goes before the first message of the conversation.
+   * It is kept until one turn is complete: an interrupted first turn can be lost for the agent.
+   */
   const agent: LiveAgent = {
-    runTurn(message: string) {
-      const text = preamble + message;
-      preamble = "";
-      return deps.agent.runTurn(text);
+    async *runTurn(message: string) {
+      for await (const event of deps.agent.runTurn(preamble + message)) {
+        if (event.type === "result" && !event.partial) preamble = "";
+        yield event;
+      }
     },
     interrupt: () => deps.agent.interrupt(),
     close: () => deps.agent.close(),
@@ -106,9 +117,13 @@ export function createAvatarHost(deps: AvatarHostDeps): AvatarHost {
       agent,
       send,
       recordExchange: (user, assistant) => {
-        deps.history.append({ user, assistant, at: new Date().toISOString() }).catch((err) => {
-          deps.log("history_failed", { error: String(err) });
-        });
+        const write = deps.history
+          .append({ user, assistant, at: new Date().toISOString() })
+          .catch((err) => {
+            deps.log("history_failed", { error: String(err) });
+          })
+          .finally(() => pendingWrites.delete(write));
+        pendingWrites.add(write);
       },
       log: deps.log,
       now: deps.now ?? Date.now,
@@ -171,11 +186,14 @@ export function createAvatarHost(deps: AvatarHostDeps): AvatarHost {
   async function shutdown(): Promise<void> {
     if (finished) return done;
     try {
-      await controller.stopAll();
+      // An agent that does not answer the interrupt must not block the exit.
+      const grace = new Promise<void>((resolve) => setTimeout(resolve, deps.shutdownGraceMs ?? SHUTDOWN_GRACE_MS).unref?.());
+      await Promise.race([controller.stopAll(), grace]);
     } catch (err) {
       deps.log("stop_failed", { error: String(err) });
     }
     finished = true;
+    await Promise.all(pendingWrites);
     cancelUnload?.();
     try {
       await deps.agent.close();

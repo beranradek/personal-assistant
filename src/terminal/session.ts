@@ -169,6 +169,7 @@ export async function createTerminalSessionFromConfig(args: {
   const cronStorePath = path.join(args.config.security.dataDir, "cron-jobs.json");
   const cronManager = createCronToolManagerImpl({
     storePath: cronStorePath,
+    disableTimer: args.armCronTimer === false,
   });
 
   const assistantServer = createAssistantServerImpl({

@@ -24,10 +24,17 @@ export function createAudio({ onFrame, onPlayback, onError }) {
       audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 },
     });
     const ctx = new AudioContext({ sampleRate: MIC_SAMPLE_RATE });
-    await ctx.audioWorklet.addModule("worklet.js");
-    const node = new AudioWorkletNode(ctx, "capture");
-    node.port.onmessage = (event) => onFrame(event.data);
-    ctx.createMediaStreamSource(stream).connect(node);
+    try {
+      await ctx.audioWorklet.addModule("worklet.js");
+      const node = new AudioWorkletNode(ctx, "capture");
+      node.port.onmessage = (event) => onFrame(event.data);
+      ctx.createMediaStreamSource(stream).connect(node);
+    } catch (err) {
+      // Never leave the microphone open when the capture could not start.
+      stream.getTracks().forEach((track) => track.stop());
+      void ctx.close();
+      throw err;
+    }
     return { stream, ctx };
   }
 
