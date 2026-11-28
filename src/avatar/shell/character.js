@@ -1,5 +1,7 @@
 // Avatar character: an illustrated woman drawn as SVG layers. Pure functions, no DOM access.
-// The variants share one drawing and differ in hair, colours, glasses and outfit.
+// The classic variants share one drawing and differ in hair, colours, glasses and outfit.
+// `rigFor(id)` gives the drawing with its motion (a "rig"): the classic one, or the detailed one of `character-detailed.js`.
+import { DETAILED_ID, detailedRig } from "./character-detailed.js";
 
 export const DEFAULT_CHARACTER = "brown-red-dress";
 
@@ -145,4 +147,37 @@ export function mouthPaths(open, wide) {
       ? `M${cx - 7} ${r1(lTop - 1)}Q${cx} ${r1(lTop - 6 * o)} ${cx + 7} ${r1(lTop - 1)}Q${cx} ${r1(lTop + 3)} ${cx - 7} ${r1(lTop - 1)}Z`
       : "",
   };
+}
+
+/** Number for an SVG attribute: 2 decimals, and 0 for a value that is not finite. */
+const n2 = (n) => (Number.isFinite(n) ? n : 0).toFixed(2);
+
+/** Motion of the classic drawing: head sway and nod, eye squash for the blink, brows by state. */
+function classicPose({ now, state, mouthOpen, blink }) {
+  const t = Number.isFinite(now) ? now : 0;
+  const open = clamp(mouthOpen, 0, 1);
+  const busy = state === "thinking" || state === "working";
+  const sway = Math.sin(t / 1700) * 1.3 + open * 1.2;
+  const nod = busy ? Math.sin(t / 500) * 0.6 : 0;
+  const browShift = state === "listening" ? -3 : busy ? 1.5 : -open * 2;
+  return {
+    head: { transform: `rotate(${n2(sway + nod)} 120 280) translate(0 ${n2(Math.sin(t / 1100))})` },
+    eye: { transform: `scale(1 ${n2(Math.max(0.08, clamp(blink, 0, 1)))})` },
+    brows: { transform: `translate(0 ${n2(browShift)})` },
+  };
+}
+
+function classicMouthRest(state) {
+  return { open: 0, wide: state === "listening" || state === "idle" ? 0.35 : 0 };
+}
+
+/**
+ * The rig of a character: `{ id, svg, mouthPaths(open, wide), mouthRest(state), pose(input) }`.
+ * `pose({ now, state, mouthOpen, mouthWide, blink })` gives a map: class name of a part -> attribute name -> value.
+ * An unknown id gives the default character.
+ */
+export function rigFor(id) {
+  if (id === DETAILED_ID) return detailedRig;
+  const key = Object.prototype.hasOwnProperty.call(CHARACTERS, id) ? id : DEFAULT_CHARACTER;
+  return { id: key, svg: characterSvg(key), mouthPaths, mouthRest: classicMouthRest, pose: classicPose };
 }

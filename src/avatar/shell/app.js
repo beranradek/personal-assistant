@@ -1,5 +1,5 @@
 // Avatar shell: page logic. Shows the character, the buttons and the text; handles the microphone and playback.
-import { characterSvg, mouthPaths, DEFAULT_CHARACTER } from "./character.js";
+import { rigFor, DEFAULT_CHARACTER } from "./character.js";
 import { createAudio } from "./audio.js";
 
 const api = window.avatar;
@@ -32,6 +32,10 @@ let errorText = "";
 let playing = false;
 let hideTimer = 0;
 let currentLayout = "collapsed";
+/** The active character: drawing, mouth shapes and motion. */
+let rig = rigFor(DEFAULT_CHARACTER);
+/** Elements of the animated parts, by class name. Reset when the character changes. */
+const partNodes = new Map();
 const messageNodes = new Map();
 
 const audio = createAudio({
@@ -140,7 +144,9 @@ function showMessage(msg) {
 }
 
 function init(msg) {
-  face.innerHTML = characterSvg(msg.character || DEFAULT_CHARACTER);
+  rig = rigFor(msg.character || DEFAULT_CHARACTER);
+  face.innerHTML = rig.svg;
+  partNodes.clear();
   applyMouth(0, 0);
   chat.textContent = "";
   messageNodes.clear();
@@ -244,42 +250,55 @@ finishButton.addEventListener("click", () => {
 });
 
 // ---------------------------------------------------------------------------
-// Animation: mouth from the played audio, blink, small head motion, brows by state
+// Animation: mouth from the played audio and blink timing here; the motion of the parts comes from the rig
 // ---------------------------------------------------------------------------
 
 let mouthOpen = 0;
 let mouthWide = 0;
 let blinkAt = performance.now() + 2000;
 let demoMouth = null;
+/** Eased weight of each mood (0 to 1), so a state change does not make the parts jump. */
+const mix = { listening: 0, busy: 0 };
+
+function parts(name) {
+  let nodes = partNodes.get(name);
+  if (!nodes) {
+    nodes = [...face.querySelectorAll(`.${name}`)];
+    partNodes.set(name, nodes);
+  }
+  return nodes;
+}
 
 function applyMouth(open, wide) {
-  const paths = mouthPaths(open, wide);
-  for (const [name, d] of Object.entries(paths)) face.querySelector(`.${name}`)?.setAttribute("d", d);
+  for (const [name, d] of Object.entries(rig.mouthPaths(open, wide))) {
+    for (const node of parts(name)) node.setAttribute("d", d);
+  }
 }
 
 function frame(now) {
-  const head = face.querySelector(".head");
-  if (head) {
-    const target = demoMouth || audio.mouth();
-    const restWide = avatarState === "listening" || avatarState === "idle" ? 0.35 : 0;
-    mouthOpen += (target.open - mouthOpen) * 0.45;
-    mouthWide += ((target.open > 0.02 ? target.wide : restWide) - mouthWide) * 0.3;
-    applyMouth(mouthOpen, mouthWide);
+  const target = demoMouth || audio.mouth();
+  const rest = rig.mouthRest(avatarState);
+  const speaking = target.open > 0.02;
+  mouthOpen += (Math.max(target.open, rest.open) - mouthOpen) * 0.45;
+  mouthWide += ((speaking ? target.wide : rest.wide) - mouthWide) * 0.3;
+  applyMouth(mouthOpen, mouthWide);
 
-    const sway = Math.sin(now / 1700) * 1.3 + mouthOpen * 1.2;
-    const nod = avatarState === "thinking" || avatarState === "working" ? Math.sin(now / 500) * 0.6 : 0;
-    head.setAttribute("transform", `rotate(${(sway + nod).toFixed(2)} 120 280) translate(0 ${Math.sin(now / 1100).toFixed(2)})`);
+  let blink = 1;
+  if (now > blinkAt) {
+    const d = now - blinkAt;
+    blink = d < 70 ? 1 - d / 70 : d < 150 ? (d - 70) / 80 : 1;
+    if (d > 150) blinkAt = now + 1800 + Math.random() * 3500;
+  }
 
-    let blink = 1;
-    if (now > blinkAt) {
-      const d = now - blinkAt;
-      blink = d < 70 ? 1 - d / 70 : d < 150 ? (d - 70) / 80 : 1;
-      if (d > 150) blinkAt = now + 1800 + Math.random() * 3500;
+  const busy = avatarState === "thinking" || avatarState === "working" || avatarState === "loading";
+  mix.listening += ((avatarState === "listening" ? 1 : 0) - mix.listening) * 0.12;
+  mix.busy += ((busy ? 1 : 0) - mix.busy) * 0.12;
+
+  const pose = rig.pose({ now, state: avatarState, mouthOpen, mouthWide, blink, mix });
+  for (const [name, attributes] of Object.entries(pose)) {
+    for (const node of parts(name)) {
+      for (const [attribute, value] of Object.entries(attributes)) node.setAttribute(attribute, value);
     }
-    for (const eye of face.querySelectorAll(".eye")) eye.style.transform = `scaleY(${Math.max(0.08, blink).toFixed(2)})`;
-
-    const browShift = avatarState === "listening" ? -3 : avatarState === "thinking" || avatarState === "working" ? 1.5 : -mouthOpen * 2;
-    face.querySelector(".brows")?.setAttribute("transform", `translate(0 ${browShift.toFixed(2)})`);
   }
   requestAnimationFrame(frame);
 }

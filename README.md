@@ -172,7 +172,7 @@ Settings (`avatar` section of `settings.json`):
 | `language` | `"auto"` | Speech output language: `auto`, `cs`, `en` |
 | `voice` | `0` | Voice id 0-9 |
 | `speed` | `1.05` | Speech speed |
-| `character` | `"brown-red-dress"` | `blonde-red-dress`, `brunette-navy-blazer`, `redhead-green-top`, `dark-white-blouse`, `blonde-blue-suit`, `brown-yellow-sweater`, `brown-red-dress` |
+| `character` | `"brown-red-dress"` | `blonde-red-dress`, `brunette-navy-blazer`, `redhead-green-top`, `dark-white-blouse`, `blonde-blue-suit`, `brown-yellow-sweater`, `brown-red-dress` (simple drawing); `blonde-lace-top` (detailed drawing with more motion) |
 | `historyExchanges` | `10` | Exchanges of the last conversation that she knows at the start. `0` = fresh start |
 | `model` | `null` | Agent model for avatar mode. `null` = `agent.model` |
 | `modelsDir` | `null` | Speech models directory. `null` = `<dataDir>/models` |
