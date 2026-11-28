@@ -150,42 +150,14 @@ Headless mode with adapters and heartbeats (periodic checking of reminders, proc
 
 ### Avatar Mode
 
-`pa avatar` starts a live voice conversation with the assistant. An animated avatar floats on the desktop, always on top.
+`pa avatar` starts a live voice conversation (Czech or English) with the assistant. An animated avatar floats on the desktop,
+always on top. Click the bubble to open it, then speak. Speech runs on your computer; no audio leaves it.
 
-- Click the bubble to open it. She listens only when she is open and the microphone is not muted.
-- Speak Czech or English. She answers with voice and mouth motion. Speak during her answer to stop her.
-- Three buttons under the avatar: mute microphone, show conversation (text), finish conversation.
-- The conversation panel has a text input at the bottom: type what is hard to say (a URL, a name) and press Enter.
-  She answers a typed message like a spoken one. It works also with a muted microphone.
-- Drag the avatar to move it. The position is remembered.
-- She uses the same workspace, memory, MCP servers, skills and security rules as terminal mode.
+The first start asks before it installs Electron and the speech library (about 400 MB) and downloads the speech models
+(about 620 MB). Select the visual representation with `avatar.character` in `settings.json`, for example `blonde-lace-top`.
 
-First start: `pa avatar` asks before it installs Electron and the speech library into `<dataDir>/avatar/runtime` (about 400 MB),
-and it downloads the speech models into `<dataDir>/models` (about 620 MB). Speech runs on your computer (sherpa-onnx: Parakeet
-TDT v3 for speech to text, Supertonic 3 for text to speech, Silero VAD). No audio leaves the computer and no audio is stored.
-The agent uses the configured backend (Claude or Codex subscription).
-
-Settings (`avatar` section of `settings.json`):
-
-| Key | Default | Meaning |
-|---|---|---|
-| `language` | `"auto"` | Speech output language: `auto`, `cs`, `en` |
-| `voice` | `0` | Voice id 0-9 |
-| `speed` | `1.05` | Speech speed |
-| `character` | `"brown-red-dress"` | `blonde-red-dress`, `brunette-navy-blazer`, `redhead-green-top`, `dark-white-blouse`, `blonde-blue-suit`, `brown-yellow-sweater`, `brown-red-dress` (simple drawing); `blonde-lace-top` (detailed drawing with more motion) |
-| `historyExchanges` | `10` | Exchanges of the last conversation that she knows at the start. `0` = fresh start |
-| `model` | `null` | Agent model for avatar mode. `null` = `agent.model` |
-| `modelsDir` | `null` | Speech models directory. `null` = `<dataDir>/models` |
-| `endOfSpeechSilenceMs` | `700` | Silence that ends your turn |
-| `bargeInMs` | `250` | Length of your speech that stops her answer |
-| `unloadAfterIdleMinutes` | `10` | Speech models are released after this time in the closed state |
-| `threads` | `4` | CPU threads for the speech models |
-
-Notes:
-
-- Linux with GNOME on Wayland: the window runs through XWayland, because only this lets it stay on top.
-- Any voice near the microphone can give commands while she is open and not muted. Mute or close her when you do not use her.
-- With the Codex backend she starts to speak only when the full answer is complete.
+Setup (also the AppArmor step for Ubuntu 24.04+), use, all settings, characters and troubleshooting:
+[docs/settings/avatar.md](docs/settings/avatar.md).
 
 ## Configuration
 
@@ -203,6 +175,7 @@ Run `pa init` to create a default `~/.personal-assistant/settings.json`. Edit it
   - Copy and use [src/templates/skills/integrations/SKILL.md](src/templates/skills/integrations/SKILL.md) so the assistant knows how to use these services
 - Tmux agent sessions (optional, run project coding agents from the assistant): [docs/settings/tmux_agents.md](docs/settings/tmux_agents.md)
   - `pa agents-view` shows the assistant and its agent sessions side by side in your tmux
+- Avatar mode (live voice conversation): [docs/settings/avatar.md](docs/settings/avatar.md)
 - Telegram adapter: [docs/settings/telegram_configuration.md](docs/settings/telegram_configuration.md)
 - Slack adapter (bidirectional chat): [docs/settings/slack_configuration.md](docs/settings/slack_configuration.md)
 - GitHub Webhook adapter: [docs/settings/github_webhook_configuration.md](docs/settings/github_webhook_configuration.md)

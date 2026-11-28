@@ -19,6 +19,7 @@ import { createAvatarHistory } from "./history.js";
 import { createAvatarHost, type ShellProcess } from "./host.js";
 import type { WindowPosition } from "./protocol.js";
 import { AvatarSetupError, ensureRuntime } from "./runtime.js";
+import { createStderrTail, describeShellExit } from "./shell-exit.js";
 import { ensureModels, modelsPresent } from "./speech/models.js";
 import { createSherpaEngine } from "./speech/sherpa.js";
 import { MIC_SAMPLE_RATE } from "./speech/types.js";
@@ -119,12 +120,22 @@ function readPosition(file: string): WindowPosition | null {
   }
 }
 
-function startShell(electronPath: string): ShellProcess {
+/** The shell process, plus the reason of its stop when that was a failure. */
+type StartedShell = ShellProcess & { failure(): string | null };
+
+function startShell(electronPath: string): StartedShell {
   const mainFile = path.join(path.dirname(fileURLToPath(import.meta.url)), "shell", "main.cjs");
   // GNOME on Wayland lets only X11 clients stay on top and set their position: run through XWayland.
   const flags = process.platform === "linux" ? ["--ozone-platform=x11"] : [];
   const child = spawn(electronPath, [...flags, mainFile], { stdio: ["ignore", "ignore", "pipe", "ipc"] });
+  const stderr = createStderrTail();
+  let stoppedByHost = false;
+  let failure: string | null = null;
+  child.on("exit", (code, signal) => {
+    failure = describeShellExit({ code, signal, stderr: stderr.text(), electronPath, stoppedByHost });
+  });
   child.stderr?.on("data", (chunk: Buffer) => {
+    stderr.add(String(chunk));
     for (const line of String(chunk).split("\n")) {
       if (line.includes("[avatar-shell]")) log.warn({ line: line.trim() }, "shell");
     }
@@ -138,12 +149,15 @@ function startShell(electronPath: string): ShellProcess {
       child.on("exit", callback);
       child.on("error", (err) => {
         log.error({ err }, "the avatar window could not start");
+        failure = `The avatar window could not start: ${err.message}`;
         callback();
       });
     },
     kill: () => {
+      stoppedByHost = true;
       if (child.exitCode === null) child.kill();
     },
+    failure: () => failure,
   };
 }
 
@@ -314,6 +328,10 @@ export async function runAvatar(configDir: string, argv: string[]): Promise<void
       if (args.exitAfterSeconds !== null) setTimeout(stop, args.exitAfterSeconds * 1000).unref();
 
         await host.done;
+        // The window failed (for example Electron could not start): this is an error, not a normal end.
+        // Not after a stop signal: Ctrl+C goes to the window too, and it can then end with that signal.
+        const failure = stopRequested ? null : shell.failure();
+        if (failure) throw new AvatarSetupError(failure);
       },
       { onCleanupError: (name, err) => log.warn({ err, step: name }, "avatar clean-up step failed") },
     );
